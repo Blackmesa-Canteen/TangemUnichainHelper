@@ -1,6 +1,9 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.5.0"
+# Kept below 2.4.30: CodeQL 2.27.6 (the newest) cannot analyse newer Kotlin ("Kotlin version
+# 2.5.0 is too recent"). Raise it when a CodeQL release supports the newer version; the CodeQL
+# check on the Dependabot PR shows when that is.
+kotlin = "2.4.21"
 material = "1.14.0"
 composeBom = "2025.11.01"
 activityCompose = "1.11.0"

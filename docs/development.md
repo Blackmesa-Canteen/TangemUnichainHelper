@@ -30,7 +30,7 @@ The Tangem SDK's checksums are verified by Gradle: [dependency-verification.md](
 | -------------------------- | ------------------ | ----------------------------------------------------------------------- |
 | Gradle (wrapper)           | 9.9.3              | `distributionSha256Sum` pinned in `gradle-wrapper.properties`            |
 | Android Gradle Plugin      | 9.5.3              | Built-in Kotlin; there is no `kotlin-android` plugin                     |
-| Kotlin                     | 2.5.0              | Also the Compose compiler plugin version                                 |
+| Kotlin                     | 2.4.21             | Also the Compose compiler plugin version; below 2.4.30 for CodeQL        |
 | minSdk / compileSdk / targetSdk | 26 / 37 / 37  | card scan and signing check tested on Android 17 (Pixel 10a)            |
 | Java target                | 21                 | `compileOptions`; web3j 5 needs Java 21                                  |
 | Tangem SDK                 | 3.9.2              | From JitPack; the group `com.github.Tangem` is case-sensitive            |

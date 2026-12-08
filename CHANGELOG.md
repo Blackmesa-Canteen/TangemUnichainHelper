@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   different app: it installs next to 1.x instead of updating it.
   Uninstall 1.x; the app stores no data. The signing key is unchanged.
 - **Toolchain:** Gradle 8.13 → 9.9.3, AGP 8.13.1 → 9.5.3 (built-in Kotlin, the `kotlin-android`
-  plugin is removed), Kotlin 2.0.21 → 2.5.0, compileSdk and targetSdk 36 → 37 (minSdk stays 26).
+  plugin is removed), Kotlin 2.0.21 → 2.4.21, compileSdk and targetSdk 36 → 37 (minSdk stays 26).
 - **Dependency supply chain:** JitPack may now serve only the Tangem SDK group; Google Maven only
   `androidx.*`, `com.android.*` and `com.google.*`; everything else comes from Maven Central. The
   Gradle Plugin Portal is no longer a repository of the build.

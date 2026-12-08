@@ -82,9 +82,21 @@ sealed class Token {
 
     /**
      * Convert human-readable amount to smallest unit (wei for ETH, smallest unit for ERC-20).
+     *
+     * The conversion is exact: it never rounds or truncates.
+     *
+     * @throws IllegalArgumentException if [amount] is negative or has more decimal
+     *   places than this token supports (e.g. 1.2345678 for a 6-decimal token)
      */
     fun toSmallestUnit(amount: BigDecimal): BigInteger {
-        return amount.multiply(BigDecimal.TEN.pow(decimals)).toBigInteger()
+        require(amount.signum() >= 0) { "Amount must not be negative" }
+        return try {
+            amount.movePointRight(decimals).toBigIntegerExact()
+        } catch (e: ArithmeticException) {
+            throw IllegalArgumentException(
+                "Amount has too many decimal places: $symbol supports at most $decimals"
+            )
+        }
     }
 
     /**

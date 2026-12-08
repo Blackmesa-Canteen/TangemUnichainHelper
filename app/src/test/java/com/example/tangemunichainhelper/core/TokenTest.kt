@@ -263,6 +263,44 @@ class TokenTest {
         assertEquals(BigInteger.TEN.pow(24), wei)
     }
 
+    @Test
+    fun `toSmallestUnit rejects more decimals than the token supports`() {
+        // 1.2345678 USDC has 7 decimals; USDC has 6. Must not silently become 1.234567.
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            TokenRegistry.USDC.toSmallestUnit(BigDecimal("1.2345678"))
+        }
+        assertTrue(e.message!!.contains("USDC"))
+        assertThrows(IllegalArgumentException::class.java) {
+            Token.Native.toSmallestUnit(BigDecimal("0.0000000000000000001")) // 19 decimals
+        }
+    }
+
+    @Test
+    fun `toSmallestUnit accepts trailing zeros beyond token decimals`() {
+        // Same value, just written with more digits - nothing is lost
+        assertEquals(
+            BigInteger.valueOf(1_234_567),
+            TokenRegistry.USDC.toSmallestUnit(BigDecimal("1.234567000"))
+        )
+        assertEquals(BigInteger.ONE, Token.Native.toSmallestUnit(BigDecimal("0.000000000000000001")))
+    }
+
+    @Test
+    fun `toSmallestUnit rejects negative amounts`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TokenRegistry.USDC.toSmallestUnit(BigDecimal("-1"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Token.Native.toSmallestUnit(BigDecimal("-0.000001"))
+        }
+    }
+
+    @Test
+    fun `toSmallestUnit handles exponent notation exactly`() {
+        assertEquals(BigInteger.valueOf(1_500_000), TokenRegistry.USDC.toSmallestUnit(BigDecimal("1.5E0")))
+        assertEquals(BigInteger.valueOf(100_000_000), TokenRegistry.USDC.toSmallestUnit(BigDecimal("1E2")))
+    }
+
     // =========================================================================
     // Backward Compatibility Tests
     // =========================================================================

@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Nothing yet
 
+### Changed
+- **Toolchain upgrade**: Gradle 8.13 → 9.9.3, AGP 8.13.1 → 9.5.3 (built-in Kotlin, `kotlin-android` plugin removed), Kotlin 2.0.21 → 2.5.0, compileSdk/targetSdk 36 → 37 (minSdk stays 26)
+- All dependencies moved into `gradle/libs.versions.toml`; Compose versions come from the Compose BOM (2025.11.01: Compose 1.9.5, Material3 1.4.0)
+- Material Components 1.10.0 → 1.14.0, web3j 5.0.1 → 5.0.2, androidx.test.ext:junit 1.1.5 → 1.3.0
+- kotlinx-coroutines is now strictly pinned to 1.8.1, the version the app already resolved. Tangem SDK 3.9.2 calls `asFlow(BroadcastChannel)`, which was removed in coroutines 1.9.0. The pin keeps Compose ≤ 1.9, Lifecycle ≤ 2.9 and Activity ≤ 1.11 until a Tangem SDK release drops that API.
+- Removed unused dependencies (core-ktx, appcompat, ui-tooling-preview, espresso-core), the obsolete `composeOptions` block and `android.enableJetifier`
+
+### Technical
+- Added `Eip155VectorTest`, which checks the legacy-transaction signing hash, recovery ID and signed RLP against the published EIP-155 example
+
 ## [1.2.1] - 2025-12-19
 
 ### Security

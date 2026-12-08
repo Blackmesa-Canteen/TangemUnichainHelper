@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 - Added `Eip155VectorTest`, which checks the legacy-transaction signing hash, recovery ID and signed RLP against the published EIP-155 example
+### Fixed
+- **Gas editor**: gas price is edited as exact decimal Gwei. Sub-gwei prices (normal on L2s) no longer show as `0` and are no longer saved as 0 wei; invalid, zero or negative gas price / gas limit input shows an error instead of being ignored
+- **Amount precision**: amounts with more decimals than the token supports (e.g. `1.2345678` USDC) are rejected with a clear error instead of being silently truncated
+- **Recovery ID**: signing now fails if the card's public key cannot be decompressed or has an unexpected size, instead of guessing recovery ID 0
+- **Chain verification**: `eth_chainId` is checked before balances are loaded and before a transfer is prepared or signed; a mismatch is a hard error. Reads fall back to the next URL in `Chain.rpcUrls` when an endpoint is unreachable
+- **Network switching**: a transfer prepared (or balances loaded) on one chain can no longer be used on another chain after switching networks
+- **Confirmation screen**: shows the real token symbol (a USDT transfer was shown as ETH)
 
 ## [1.2.1] - 2025-12-19
 

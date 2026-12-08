@@ -229,7 +229,9 @@ class TokenTest {
 
     @Test
     fun `TokenRegistry erc20Tokens should not contain Native`() {
-        val erc20s = TokenRegistry.erc20Tokens
+        // Widened to List<Token> so the runtime check below compiles; on List<Token.ERC20>
+        // `it is Token.Native` is a compile error (IMPOSSIBLE_IS_CHECK_ERROR) since Kotlin 2.5.
+        val erc20s: List<Token> = TokenRegistry.erc20Tokens
 
         assertFalse("Should not contain Native", erc20s.any { it is Token.Native })
         assertTrue("Should contain USDC", erc20s.any { it.symbol == "USDC" })

@@ -21,13 +21,19 @@ import java.math.BigDecimal
 import kotlinx.coroutines.launch
 
 /**
- * Section for scanning Tangem NFC cards.
+ * Section for scanning Tangem NFC cards. After a scan it also holds the compact entry point of
+ * the optional card signing check; the check's panel itself is [SigningCheckSection].
  */
 @Composable
 fun CardScanSection(
     cardInfo: CardInfo?,
     isLoading: Boolean,
-    onScanCard: () -> Unit
+    onScanCard: () -> Unit,
+    /** A signing check passed for this card in this session. */
+    signingCheckPassed: Boolean = false,
+    /** The signing check panel is open below this section. */
+    signingCheckOpen: Boolean = false,
+    onStartSigningCheck: () -> Unit = {}
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -65,6 +71,11 @@ fun CardScanSection(
                     InfoRow("Card ID", cardInfo.cardId)
                     InfoRow("Address", cardInfo.walletAddress)
                 }
+                SigningCheckEntryRow(
+                    passed = signingCheckPassed,
+                    enabled = !isLoading && !signingCheckOpen,
+                    onStart = onStartSigningCheck
+                )
                 OutlinedButton(
                     onClick = onScanCard,
                     enabled = !isLoading,
@@ -73,6 +84,45 @@ fun CardScanSection(
                     Text("Scan Again")
                 }
             }
+        }
+    }
+}
+
+/**
+ * One compact row under the scanned address: an optional, skippable entry to the signing check,
+ * or its passed state for this session with a way to run it again.
+ */
+@Composable
+private fun SigningCheckEntryRow(
+    passed: Boolean,
+    enabled: Boolean,
+    onStart: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (passed) {
+            Text(
+                text = "Signing verified",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                // Same green as the passed signing check and TransactionSuccessCard
+                color = Color(0xFF2E7D32),
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Text(
+                text = "Optional: confirm the card signs with this app. No funds needed, " +
+                    "nothing is sent.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        TextButton(onClick = onStart, enabled = enabled) {
+            Text(if (passed) "Check again" else "Check card signing")
         }
     }
 }
@@ -282,14 +332,14 @@ fun BalanceRow(symbol: String, balance: String) {
 }
 
 /**
- * Card signing check: signs a fixed test message (not a transaction) with the card and verifies
- * the signature on the phone. Needs no funds and no network; nothing is sent.
+ * Card signing check panel, shown below the Tangem Card section while a check is open: signs a
+ * fixed test message (not a transaction) with the card and verifies the signature on the phone.
+ * Needs no funds and no network; nothing is sent. Started from the card section's entry row.
  */
 @Composable
 fun SigningCheckSection(
-    signingCheck: SigningCheckState?,
+    signingCheck: SigningCheckState,
     isLoading: Boolean,
-    onStart: () -> Unit,
     onSign: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -308,7 +358,7 @@ fun SigningCheckSection(
         }
     }
 
-    val passed = signingCheck?.passed == true
+    val passed = signingCheck.passed
     Card(
         modifier = Modifier.fillMaxWidth(),
         // Same colours as TransactionSuccessCard when the check passed
@@ -329,118 +379,101 @@ fun SigningCheckSection(
                 color = if (passed) Color(0xFF2E7D32) else Color.Unspecified
             )
 
-            if (signingCheck == null) {
+            Text(
+                text = "Message",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(
-                    text = "Sign a fixed test message with the card and verify the signature on " +
-                        "this phone. Needs no funds and no network. The message is not a " +
-                        "transaction and nothing is sent.",
+                    text = signingCheck.message,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(12.dp)
                 )
-                OutlinedButton(
-                    onClick = onStart,
-                    enabled = !isLoading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Check Card Signing")
-                }
-            } else {
-                Text(
-                    text = "Message",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = signingCheck.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
+            }
 
-                val signatureHex = signingCheck.signatureHex
-                if (signatureHex == null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val signatureHex = signingCheck.signatureHex
+            if (signatureHex == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isLoading,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            enabled = !isLoading,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Cancel")
-                        }
-                        Button(
-                            onClick = onSign,
-                            enabled = !isLoading,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Text("Sign with Card")
-                            }
+                        Text("Cancel")
+                    }
+                    Button(
+                        onClick = onSign,
+                        enabled = !isLoading,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Text("Sign with Card")
                         }
                     }
-                    Text(
-                        text = "You will be prompted to scan your Tangem card. The card signs this " +
-                            "message as an EIP-191 personal message, which cannot be a transaction.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = "The card signed the message and the signature recovers the card's " +
-                            "address. Nothing was sent.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    InfoRow("Address", signingCheck.address)
-                    CopyableInfoRow(
-                        label = "Signature (65 bytes, r || s || v)",
-                        value = signatureHex,
-                        fullValue = signatureHex,
-                        onCopy = {
-                            copyToClipboard(signatureHex)
-                            copiedField = "signature"
+                }
+                Text(
+                    text = "You will be prompted to scan your Tangem card. The card signs this " +
+                        "message as an EIP-191 personal message, which cannot be a transaction.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = "The card signed the message and the signature recovers the card's " +
+                        "address. Nothing was sent.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                InfoRow("Address", signingCheck.address)
+                CopyableInfoRow(
+                    label = "Signature (65 bytes, r || s || v)",
+                    value = signatureHex,
+                    fullValue = signatureHex,
+                    onCopy = {
+                        copyToClipboard(signatureHex)
+                        copiedField = "signature"
+                    },
+                    isCopied = copiedField == "signature"
+                )
+                Text(
+                    text = "Any \"verify signed message\" tool can check the signature with the " +
+                        "exact message and the address.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            copyToClipboard(signingCheck.message)
+                            copiedField = "message"
                         },
-                        isCopied = copiedField == "signature"
-                    )
-                    Text(
-                        text = "Any \"verify signed message\" tool can check the signature with the " +
-                            "exact message and the address.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.weight(1f)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                copyToClipboard(signingCheck.message)
-                                copiedField = "message"
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (copiedField == "message") "Copied!" else "Copy Message")
-                        }
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            enabled = !isLoading,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Dismiss")
-                        }
+                        Text(if (copiedField == "message") "Copied!" else "Copy Message")
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isLoading,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Dismiss")
                     }
                 }
             }

@@ -214,6 +214,7 @@ fun TransferConfirmationSection(
                 fontWeight = FontWeight.Bold
             )
 
+            InfoRow("Network", "${transferParams.chain.name} (chain ID ${transferParams.chain.chainId})")
             InfoRow("To", transferParams.recipientAddress)
             InfoRow(
                 "Amount",

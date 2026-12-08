@@ -484,6 +484,27 @@ class MainViewModel : ViewModel() {
                 return@launch
             }
 
+            // Precondition: the pending nonce must still be the prepared one.
+            val currentNonce = web3Manager.getNonce(cardInfo.walletAddress).getOrElse { exception ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = "Failed to get nonce: ${exception.message}"
+                    )
+                }
+                return@launch
+            }
+            TransferChecks.nonceChangedError(transferParams.nonce, currentNonce)?.let { message ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        transferParams = null,
+                        error = message
+                    )
+                }
+                return@launch
+            }
+
             Timber.d("=== TRANSACTION DETAILS ===")
             Timber.d("From address (cardInfo): ${cardInfo.walletAddress}")
             Timber.d("Master public key: ${cardInfo.masterPublicKey}")

@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.0.0-rc.2] - 2026-12-08
+## [2.0.0] - 2026-12-08
 
-Release candidate for 2.0.0, published to try the new release workflow and signing key.
-2.0.0-rc.1 was tagged but not published: the workflow signed the APK correctly and then could
-not read the certificate from `apksigner`'s verbose output, so it stopped before publishing.
+Two release candidates came first: 2.0.0-rc.1 was tagged but not published (the release workflow
+could not read the certificate from `apksigner`'s verbose output), and 2.0.0-rc.2 was published as
+a pre-release from the same code as this release.
 
 ### Changed
 
@@ -295,8 +295,8 @@ not read the certificate from `apksigner`'s verbose output, so it stopped before
 - Access code required for every signature
 - Open source for audit
 
-[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v2.0.0-rc.2...HEAD
-[2.0.0-rc.2]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.1...v2.0.0-rc.2
+[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.1...v2.0.0
 [1.2.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.1...v1.1.2

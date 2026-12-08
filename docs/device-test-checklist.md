@@ -34,13 +34,21 @@ adb logcat | grep -E "AndroidRuntime|NoSuchMethod|NoClassDefFound|InflateExcepti
    error text. Failure: the keyboard covers the field or the button.
 10. **Transfer form.** Balances load. Focus Recipient, then Amount: each field scrolls above the
     keyboard. Max works. Failure: a field hidden under the keyboard.
-11. **Sign a Sepolia transfer.** Prepare, check the network, recipient, amount and fee on the
-    confirmation, then Sign & Send and tap the card. The "Transaction Sent" card appears. Tap each
-    copy button and paste elsewhere: the text is exact. Open the explorer link and check the
-    transaction.
-12. **Edit gas.** On the confirmation, set a decimal gas price (for example 0.002 Gwei): it is
+11. **Card signing check (no funds needed).** Tap Check Card Signing: the message shows three
+    lines (the test line, the card's address, the current UTC time). Tap Sign with Card and tap
+    the card: the SDK sheet closes with a tick and "Card Signing Check Passed" shows the message
+    and a 65-byte signature (`0x` and 130 hex digits). The network selector and the transfer form
+    are disabled while it runs. Copy the message and the signature into an external "verify
+    signed message" tool: it reports the card's address. Repeat a few times (each run signs a new
+    time, so both recovery IDs are likely to come up) and cancel once: the error card appears and the
+    check can be tried again. Without test ETH, this is the minimum card test.
+12. **Sign a Sepolia transfer (needs Sepolia test ETH).** Prepare, check the network, recipient,
+    amount and fee on the confirmation, then Sign & Send and tap the card. The "Transaction Sent"
+    card appears. Tap each copy button and paste elsewhere: the text is exact. Open the explorer
+    link and check the transaction.
+13. **Edit gas (needs test ETH, as step 12).** On the confirmation, set a decimal gas price (for example 0.002 Gwei): it is
     accepted. Set 0 or text: an error shows and the edit is not applied.
-13. **Background the app**, then tap the card on the phone: the app comes to the front without
+14. **Background the app**, then tap the card on the phone: the app comes to the front without
     crashing.
-14. **Optional, only with a backup card:** "Forgot your code?" opens the reset-codes alert. This
+15. **Optional, only with a backup card:** "Forgot your code?" opens the reset-codes alert. This
     is the one SDK dialog that uses the app's theme.

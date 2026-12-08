@@ -40,7 +40,8 @@ as a new app next to 1.x. Uninstall the old one; the app stores no data.
 
 - An Android 8.0 or newer phone with NFC.
 - A Tangem card with a secp256k1 (Ethereum) wallet.
-- Some of the chain's native currency (ETH) at the card's address to pay for gas.
+- Some of the chain's native currency (ETH) at the card's address to pay for gas (not needed
+  for the signing check).
 
 ## Usage
 
@@ -54,6 +55,12 @@ as a new app next to 1.x. Uninstall the old one; the app stores no data.
    and an explorer link.
 
 Send a small amount first. Transactions cannot be reversed.
+
+To check that the card signs with this app, without funds or a network connection: after the
+scan, tap **Check Card Signing**, read the test message, tap **Sign with Card** and hold the card
+to the phone. The card signs that fixed message, which is not a transaction; the app verifies the
+signature and sends nothing. The message and signature can be copied and checked with any
+"verify signed message" tool.
 
 ## Supported chains and tokens
 

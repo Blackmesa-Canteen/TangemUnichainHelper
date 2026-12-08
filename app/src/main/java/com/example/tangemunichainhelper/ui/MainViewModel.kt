@@ -579,7 +579,7 @@ class MainViewModel : ViewModel() {
                 }
 
                 // Step 4: Find correct recovery ID
-                val recoveryId = TransactionSigner.findRecoveryId(
+                val (resolvedSignature, recoveryId) = TransactionSigner.resolveSignature(
                     txHash = transactionHash,
                     signature = signature,
                     expectedPublicKey = Numeric.hexStringToByteArray(cardInfo.derivedPublicKey)
@@ -588,7 +588,7 @@ class MainViewModel : ViewModel() {
                 // Step 5: Encode signed transaction with EIP-155 chain ID
                 val signedTransaction = TransactionSigner.encodeSignedTransaction(
                     rawTransaction = rawTransaction,
-                    signature = signature,
+                    signature = resolvedSignature,
                     recoveryId = recoveryId,
                     chainId = web3Manager.currentChain.chainId
                 )

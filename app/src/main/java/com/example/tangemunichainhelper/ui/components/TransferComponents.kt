@@ -189,11 +189,13 @@ fun TransferConfirmationSection(
     var editingGas by remember { mutableStateOf(false) }
     // Use transferParams values as keys so state updates when they change
     var gasPriceGwei by remember(transferParams.gasPrice) {
-        mutableStateOf(transferParams.gasPrice.divide(BigInteger.TEN.pow(9)).toString())
+        mutableStateOf(GasUtils.weiToGweiString(transferParams.gasPrice))
     }
     var gasLimit by remember(transferParams.gasLimit) {
         mutableStateOf(transferParams.gasLimit.toString())
     }
+    var gasPriceError by remember { mutableStateOf<String?>(null) }
+    var gasLimitError by remember { mutableStateOf<String?>(null) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -239,17 +241,27 @@ fun TransferConfirmationSection(
             } else {
                 OutlinedTextField(
                     value = gasPriceGwei,
-                    onValueChange = { gasPriceGwei = it },
+                    onValueChange = {
+                        gasPriceGwei = it
+                        gasPriceError = null
+                    },
                     label = { Text("Gas Price (Gwei)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = gasPriceError != null,
+                    supportingText = gasPriceError?.let { message -> { Text(message) } },
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 OutlinedTextField(
                     value = gasLimit,
-                    onValueChange = { gasLimit = it },
+                    onValueChange = {
+                        gasLimit = it
+                        gasLimitError = null
+                    },
                     label = { Text("Gas Limit") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = gasLimitError != null,
+                    supportingText = gasLimitError?.let { message -> { Text(message) } },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -258,20 +270,29 @@ fun TransferConfirmationSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { editingGas = false },
+                        onClick = {
+                            // Discard edits and errors
+                            gasPriceGwei = GasUtils.weiToGweiString(transferParams.gasPrice)
+                            gasLimit = transferParams.gasLimit.toString()
+                            gasPriceError = null
+                            gasLimitError = null
+                            editingGas = false
+                        },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancel")
                     }
                     Button(
                         onClick = {
-                            try {
-                                val newGasPrice = BigInteger(gasPriceGwei).multiply(BigInteger.TEN.pow(9))
-                                val newGasLimit = BigInteger(gasLimit)
+                            val priceResult = GasUtils.parseGasPriceGwei(gasPriceGwei)
+                            val limitResult = GasUtils.parseGasLimit(gasLimit)
+                            gasPriceError = priceResult.exceptionOrNull()?.message
+                            gasLimitError = limitResult.exceptionOrNull()?.message
+                            val newGasPrice = priceResult.getOrNull()
+                            val newGasLimit = limitResult.getOrNull()
+                            if (newGasPrice != null && newGasLimit != null) {
                                 onUpdateGas(newGasPrice, newGasLimit)
                                 editingGas = false
-                            } catch (e: Exception) {
-                                // Handle invalid input
                             }
                         },
                         modifier = Modifier.weight(1f)

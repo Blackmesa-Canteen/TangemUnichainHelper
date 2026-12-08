@@ -96,6 +96,73 @@ object GasUtils {
         }
     }
 
+    // =========================================================================
+    // Gas editor conversions (exact, no rounding)
+    // =========================================================================
+
+    /** Minimum gas any transaction needs (intrinsic gas of a plain transfer). */
+    val MIN_GAS_LIMIT: BigInteger = BigInteger.valueOf(21000)
+
+    private val GWEI_INPUT = Regex("^(\\d+(\\.\\d*)?|\\.\\d+)$")
+    private val GAS_LIMIT_INPUT = Regex("^\\d+$")
+
+    /**
+     * Convert a gas price in wei to an exact decimal Gwei string for editing.
+     * No rounding: 1 wei is shown as "0.000000001".
+     */
+    fun weiToGweiString(gasPriceWei: BigInteger): String {
+        val gwei = BigDecimal(gasPriceWei).movePointLeft(9)
+        return if (gwei.signum() == 0) "0" else gwei.stripTrailingZeros().toPlainString()
+    }
+
+    /**
+     * Parse a user-entered gas price in Gwei (decimal allowed) into wei, exactly.
+     *
+     * Fails (with a user-facing message) for empty input, anything that is not a
+     * plain non-negative decimal number, more than 9 decimal places (finer than
+     * 1 wei), and zero.
+     */
+    fun parseGasPriceGwei(input: String): Result<BigInteger> {
+        val text = input.trim()
+        if (text.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Gas price is required"))
+        }
+        if (text.contains(',')) {
+            return Result.failure(IllegalArgumentException("Use '.' as the decimal separator for gas price"))
+        }
+        if (!GWEI_INPUT.matches(text)) {
+            return Result.failure(IllegalArgumentException("Gas price must be a positive number in Gwei"))
+        }
+        val wei = BigDecimal(text).movePointRight(9)
+        val weiExact = try {
+            wei.toBigIntegerExact()
+        } catch (e: ArithmeticException) {
+            return Result.failure(
+                IllegalArgumentException("Gas price can have at most 9 decimal places in Gwei (1 wei)")
+            )
+        }
+        if (weiExact.signum() <= 0) {
+            return Result.failure(IllegalArgumentException("Gas price must be greater than 0"))
+        }
+        return Result.success(weiExact)
+    }
+
+    /**
+     * Parse a user-entered gas limit (plain integer). Fails for non-integers and
+     * values below [MIN_GAS_LIMIT].
+     */
+    fun parseGasLimit(input: String): Result<BigInteger> {
+        val text = input.trim()
+        if (!GAS_LIMIT_INPUT.matches(text)) {
+            return Result.failure(IllegalArgumentException("Gas limit must be a whole number"))
+        }
+        val limit = BigInteger(text)
+        if (limit < MIN_GAS_LIMIT) {
+            return Result.failure(IllegalArgumentException("Gas limit must be at least $MIN_GAS_LIMIT"))
+        }
+        return Result.success(limit)
+    }
+
     /**
      * Calculate gas fee in Wei.
      */

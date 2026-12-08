@@ -204,4 +204,81 @@ class GasUtilsTest {
         val gasLimit = GasUtils.getRecommendedGasLimit(isErc20 = true)
         assertEquals(BigInteger.valueOf(65000), gasLimit)
     }
+
+    // =========================================================================
+    // Gas editor conversion Tests
+    // =========================================================================
+
+    @Test
+    fun `weiToGweiString shows sub-gwei price exactly instead of 0`() {
+        assertEquals("0.001", GasUtils.weiToGweiString(BigInteger.valueOf(1_000_000)))
+        assertEquals("0.000000001", GasUtils.weiToGweiString(BigInteger.ONE))
+        assertEquals("0.000252", GasUtils.weiToGweiString(BigInteger.valueOf(252_000)))
+    }
+
+    @Test
+    fun `weiToGweiString formats whole and mixed values`() {
+        assertEquals("20", GasUtils.weiToGweiString(BigInteger.valueOf(20_000_000_000)))
+        assertEquals("1.5", GasUtils.weiToGweiString(BigInteger.valueOf(1_500_000_000)))
+        assertEquals("0", GasUtils.weiToGweiString(BigInteger.ZERO))
+    }
+
+    @Test
+    fun `gas price round-trips exactly through the editor`() {
+        val values = listOf(1L, 999L, 1_000_000L, 252_000L, 1_000_000_001L, 20_000_000_000L, 123_456_789_012L)
+        for (wei in values) {
+            val original = BigInteger.valueOf(wei)
+            val parsed = GasUtils.parseGasPriceGwei(GasUtils.weiToGweiString(original)).getOrThrow()
+            assertEquals("round-trip of $wei wei", original, parsed)
+        }
+    }
+
+    @Test
+    fun `parseGasPriceGwei parses decimal gwei exactly`() {
+        assertEquals(BigInteger.valueOf(1_000_000), GasUtils.parseGasPriceGwei("0.001").getOrThrow())
+        assertEquals(BigInteger.valueOf(1_500_000_000), GasUtils.parseGasPriceGwei("1.5").getOrThrow())
+        assertEquals(BigInteger.valueOf(500_000_000), GasUtils.parseGasPriceGwei(".5").getOrThrow())
+        assertEquals(BigInteger.valueOf(2_000_000_000), GasUtils.parseGasPriceGwei(" 2 ").getOrThrow())
+        assertEquals(BigInteger.valueOf(3_000_000_000), GasUtils.parseGasPriceGwei("3.").getOrThrow())
+        assertEquals(BigInteger.ONE, GasUtils.parseGasPriceGwei("0.000000001").getOrThrow())
+        assertEquals(BigInteger.ONE, GasUtils.parseGasPriceGwei("0.0000000010").getOrThrow())
+    }
+
+    @Test
+    fun `parseGasPriceGwei rejects zero`() {
+        assertTrue(GasUtils.parseGasPriceGwei("0").isFailure)
+        assertTrue(GasUtils.parseGasPriceGwei("0.0").isFailure)
+        assertTrue(GasUtils.parseGasPriceGwei("0.000000000").isFailure)
+    }
+
+    @Test
+    fun `parseGasPriceGwei rejects negative and garbage`() {
+        val bad = listOf("", "  ", "-1", "-0.5", "abc", "1e9", "1.2.3", "0x10", "1,5", "NaN", "+1", ".")
+        for (input in bad) {
+            val result = GasUtils.parseGasPriceGwei(input)
+            assertTrue("'$input' should be rejected", result.isFailure)
+            assertNotNull("'$input' should carry a message", result.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test
+    fun `parseGasPriceGwei rejects precision finer than 1 wei`() {
+        val result = GasUtils.parseGasPriceGwei("0.0000000001")
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("9 decimal places"))
+    }
+
+    @Test
+    fun `parseGasLimit accepts integers from 21000`() {
+        assertEquals(BigInteger.valueOf(21000), GasUtils.parseGasLimit("21000").getOrThrow())
+        assertEquals(BigInteger.valueOf(65000), GasUtils.parseGasLimit(" 65000 ").getOrThrow())
+    }
+
+    @Test
+    fun `parseGasLimit rejects zero, too small, decimals and garbage`() {
+        val bad = listOf("", "0", "20999", "-21000", "21000.5", "65,000", "abc")
+        for (input in bad) {
+            assertTrue("'$input' should be rejected", GasUtils.parseGasLimit(input).isFailure)
+        }
+    }
 }

@@ -137,6 +137,18 @@ data class ErrorInfo(
                     )
                 }
 
+                // The card failed the local card key check (CardAttestationCheck). Not retryable,
+                // and the generic NFC hint below would be wrong for it.
+                message.contains("could not prove that it holds its own card key") -> {
+                    ErrorInfo(
+                        type = ErrorType.CARD,
+                        title = "Card Rejected",
+                        message = message,
+                        suggestion = "The card did not pass the card key check. Check it in the official Tangem app.",
+                        isRetryable = false
+                    )
+                }
+
                 // Card-related errors
                 message.contains("scan card", ignoreCase = true) ||
                 message.contains("tangem", ignoreCase = true) ||

@@ -262,4 +262,16 @@ class ErrorInfoTest {
         assertEquals(message, error.message)
         assertFalse(error.isRetryable)
     }
+
+    @Test
+    fun `a card that fails the card key check is shown as rejected and not retryable`() {
+        val message = io.github.blackmesacanteen.tangemunichainhelper.core.CardAttestationCheck
+            .rejectionMessage(com.tangem.operations.attestation.Attestation.Status.Failed)!!
+        val error = ErrorInfo.fromMessage(message)
+
+        assertEquals(ErrorType.CARD, error.type)
+        assertEquals("Card Rejected", error.title)
+        assertEquals(message, error.message)
+        assertFalse(error.isRetryable)
+    }
 }

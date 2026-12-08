@@ -1,6 +1,8 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
+# Kept at 1.10.0: only the Tangem SDK's NFC dialog uses Material views (the app UI is Compose).
+# Newer versions pull newer appcompat/constraintlayout/fragment under that dialog; untested with a card.
 material = "1.10.0"
 composeBom = "2025.11.01"
 activityCompose = "1.11.0"

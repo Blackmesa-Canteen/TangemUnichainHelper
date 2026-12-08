@@ -483,7 +483,9 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
             Result.success(bufferedGas)
         } catch (e: Exception) {
             Timber.e(e, "Failed to estimate gas for ${token.symbol} transfer on ${_chain.shortName}")
-            Result.success(token.defaultGasLimit)
+            // Do not hide the failure behind a default limit: a failed estimate usually means
+            // the transfer would revert (and burn gas), or the node is unreachable.
+            Result.failure(e)
         }
     }
 

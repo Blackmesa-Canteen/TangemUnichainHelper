@@ -340,7 +340,15 @@ class MainViewModel : ViewModel() {
                     amountInSmallestUnit
                 )
 
-                val gasLimit = gasLimitResult.getOrElse { token.defaultGasLimit }
+                val gasLimit = TransferChecks.resolveGasLimit(token, gasLimitResult).getOrElse { exception ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = exception.message ?: "Gas estimation failed"
+                        )
+                    }
+                    return@launch
+                }
 
                 // Calculate gas cost in ETH
                 val gasCostWei = gasPrice.multiply(gasLimit)

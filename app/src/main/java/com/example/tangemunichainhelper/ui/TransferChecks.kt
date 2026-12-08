@@ -1,5 +1,6 @@
 package com.example.tangemunichainhelper.ui
 
+import com.example.tangemunichainhelper.core.Token
 import java.math.BigInteger
 
 /**
@@ -7,6 +8,30 @@ import java.math.BigInteger
  * or null when the check passes.
  */
 object TransferChecks {
+
+    /**
+     * Gas limit to use for a transfer, given the estimate result.
+     * - Native transfers: a failed estimate falls back to [Token.defaultGasLimit] (21000 is exact).
+     * - ERC-20 transfers: a failed estimate is an error; the transfer would probably revert
+     *   (e.g. not enough tokens) or the node is unreachable.
+     */
+    fun resolveGasLimit(token: Token, estimate: Result<BigInteger>): Result<BigInteger> =
+        when (token) {
+            is Token.Native -> Result.success(estimate.getOrDefault(token.defaultGasLimit))
+            is Token.ERC20 -> estimate.fold(
+                onSuccess = { Result.success(it) },
+                onFailure = { e ->
+                    Result.failure(
+                        IllegalStateException(
+                            "Could not estimate gas for this ${token.symbol} transfer. It would probably " +
+                                "fail on-chain (for example, not enough ${token.symbol}), or the node is " +
+                                "unreachable. Nothing was signed. Details: ${e.message}",
+                            e
+                        )
+                    )
+                }
+            )
+        }
 
     /**
      * The pending nonce must still be the one the transfer was prepared with. If another

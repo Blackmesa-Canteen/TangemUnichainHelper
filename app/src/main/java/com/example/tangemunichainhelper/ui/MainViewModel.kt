@@ -350,51 +350,24 @@ class MainViewModel : ViewModel() {
                     return@launch
                 }
 
-                // Calculate gas cost in ETH
-                val gasCostWei = gasPrice.multiply(gasLimit)
-                val gasCostEth = BigDecimal(gasCostWei)
-                    .divide(BigDecimal.TEN.pow(18), 18, RoundingMode.UP)
-
-                // Validate sufficient balance
-                val ethBalance = _uiState.value.ethBalance
-                val chain = web3Manager.currentChain
-                when (token) {
-                    is Token.Native -> {
-                        // For native currency: need amount + gas
-                        val totalNeeded = amountDecimal + gasCostEth
-                        if (ethBalance < totalNeeded) {
-                            val maxSendable = (ethBalance - gasCostEth).coerceAtLeast(BigDecimal.ZERO)
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    error = "Insufficient ${chain.nativeCurrencySymbol}. You need ${totalNeeded.setScale(8, RoundingMode.UP).stripTrailingZeros().toPlainString()} ${chain.nativeCurrencySymbol} (amount + gas), but have ${ethBalance.setScale(8, RoundingMode.DOWN).stripTrailingZeros().toPlainString()} ${chain.nativeCurrencySymbol}. Max sendable: ${maxSendable.setScale(8, RoundingMode.DOWN).stripTrailingZeros().toPlainString()} ${chain.nativeCurrencySymbol}"
-                                )
-                            }
-                            return@launch
-                        }
+                // Validate sufficient balance (amount + fee, or fee + token balance)
+                val fundsError = TransferChecks.insufficientFundsError(
+                    token = token,
+                    amount = amountDecimal,
+                    gasPrice = gasPrice,
+                    gasLimit = gasLimit,
+                    nativeBalance = _uiState.value.ethBalance,
+                    tokenBalance = _uiState.value.getBalance(token),
+                    nativeSymbol = preparedChain.nativeCurrencySymbol
+                )
+                if (fundsError != null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = fundsError
+                        )
                     }
-                    is Token.ERC20 -> {
-                        // For ERC-20: need native currency for gas, and enough token balance
-                        if (ethBalance < gasCostEth) {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    error = "Insufficient ${chain.nativeCurrencySymbol} for gas. You need at least ${gasCostEth.setScale(8, RoundingMode.UP).stripTrailingZeros().toPlainString()} ${chain.nativeCurrencySymbol} for gas fees."
-                                )
-                            }
-                            return@launch
-                        }
-                        val tokenBalance = _uiState.value.getBalance(token)
-                        if (tokenBalance < amountDecimal) {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    error = "Insufficient ${token.symbol} balance. You have ${tokenBalance.stripTrailingZeros().toPlainString()} ${token.symbol}."
-                                )
-                            }
-                            return@launch
-                        }
-                    }
+                    return@launch
                 }
 
                 // Nonce, gas price and balances above were read from preparedChain. If the
@@ -441,17 +414,41 @@ class MainViewModel : ViewModel() {
         prepareTransfer(recipientAddress, amount, token)
     }
 
-    fun updateGasParams(gasPrice: BigInteger, gasLimit: BigInteger) {
-        _uiState.update { state ->
-            state.transferParams?.let { params ->
-                state.copy(
-                    transferParams = params.copy(
+    /**
+     * Apply edited gas values, after the same funds check prepareTransfer does.
+     *
+     * @return true if the edit was applied; false if it was rejected (error is set)
+     */
+    fun updateGasParams(gasPrice: BigInteger, gasLimit: BigInteger): Boolean {
+        val state = _uiState.value
+        val params = state.transferParams ?: return false
+
+        val fundsError = TransferChecks.insufficientFundsError(
+            token = params.token,
+            amount = params.amount,
+            gasPrice = gasPrice,
+            gasLimit = gasLimit,
+            nativeBalance = state.ethBalance,
+            tokenBalance = state.getBalance(params.token),
+            nativeSymbol = params.chain.nativeCurrencySymbol
+        )
+        if (fundsError != null) {
+            _uiState.update { it.copy(error = fundsError) }
+            return false
+        }
+
+        _uiState.update { current ->
+            current.transferParams?.let { p ->
+                current.copy(
+                    transferParams = p.copy(
                         gasPrice = gasPrice,
                         gasLimit = gasLimit
-                    )
+                    ),
+                    error = null
                 )
-            } ?: state
+            } ?: current
         }
+        return true
     }
 
     fun executeTransfer() {

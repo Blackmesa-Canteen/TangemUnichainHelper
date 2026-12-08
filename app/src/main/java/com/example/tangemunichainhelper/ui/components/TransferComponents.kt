@@ -184,7 +184,8 @@ fun TransferConfirmationSection(
     isLoading: Boolean,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
-    onUpdateGas: (BigInteger, BigInteger) -> Unit
+    /** Returns true if the new gas values were accepted. */
+    onUpdateGas: (BigInteger, BigInteger) -> Boolean
 ) {
     var editingGas by remember { mutableStateOf(false) }
     // Use transferParams values as keys so state updates when they change
@@ -290,8 +291,9 @@ fun TransferConfirmationSection(
                             gasLimitError = limitResult.exceptionOrNull()?.message
                             val newGasPrice = priceResult.getOrNull()
                             val newGasLimit = limitResult.getOrNull()
-                            if (newGasPrice != null && newGasLimit != null) {
+                            if (newGasPrice != null && newGasLimit != null &&
                                 onUpdateGas(newGasPrice, newGasLimit)
+                            ) {
                                 editingGas = false
                             }
                         },

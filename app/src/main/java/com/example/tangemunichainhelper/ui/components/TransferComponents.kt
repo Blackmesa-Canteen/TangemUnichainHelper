@@ -216,7 +216,7 @@ fun TransferConfirmationSection(
             InfoRow("To", transferParams.recipientAddress)
             InfoRow(
                 "Amount",
-                "${transferParams.amount} ${if (transferParams.isUsdc) "USDC" else "ETH"}"
+                "${transferParams.amount.toPlainString()} ${transferParams.displaySymbol}"
             )
 
             HorizontalDivider()
@@ -224,7 +224,7 @@ fun TransferConfirmationSection(
             if (!editingGas) {
                 // Format gas values for better readability
                 val formattedGasPrice = GasUtils.formatGasPriceGwei(transferParams.gasPrice)
-                val formattedGasLimit = GasUtils.formatGasLimit(transferParams.gasLimit, transferParams.isUsdc)
+                val formattedGasLimit = GasUtils.formatGasLimit(transferParams.gasLimit, transferParams.token.isERC20)
                 val gasFeeWei = GasUtils.calculateGasFeeWei(transferParams.gasPrice, transferParams.gasLimit)
                 val formattedGasFee = GasUtils.formatGasFeeEth(gasFeeWei)
 

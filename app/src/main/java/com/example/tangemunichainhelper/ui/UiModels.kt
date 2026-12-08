@@ -61,6 +61,10 @@ data class TransferParams(
     /** For backward compatibility. */
     val isUsdc: Boolean get() = token.symbol == "USDC"
 
+    /** Symbol of the asset actually being sent (native symbol comes from the chain). */
+    val displaySymbol: String
+        get() = if (token is Token.Native) chain.nativeCurrencySymbol else token.symbol
+
     /** True only on the chain these params were prepared on. */
     fun isValidOn(currentChain: Chain): Boolean = currentChain.chainId == chain.chainId
 }

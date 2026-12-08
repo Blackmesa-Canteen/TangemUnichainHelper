@@ -97,6 +97,18 @@ data class ErrorInfo(
     companion object {
         fun fromMessage(message: String): ErrorInfo {
             return when {
+                // RPC serves a different chain than configured (ChainIdMismatchException).
+                // Checked first so the explicit message is not hidden behind a generic one.
+                message.startsWith("Wrong network:") -> {
+                    ErrorInfo(
+                        type = ErrorType.NETWORK,
+                        title = "Wrong Network",
+                        message = message,
+                        suggestion = "The RPC endpoint does not serve the selected network. Nothing was signed or sent.",
+                        isRetryable = false
+                    )
+                }
+
                 // Card-related errors
                 message.contains("scan card", ignoreCase = true) ||
                 message.contains("tangem", ignoreCase = true) ||

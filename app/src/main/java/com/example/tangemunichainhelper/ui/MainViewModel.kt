@@ -96,6 +96,17 @@ class MainViewModel : ViewModel() {
 
             _uiState.update { it.copy(isLoadingBalances = true) }
 
+            // Only show balances from an RPC that serves the selected chain
+            web3Manager.verifyChain().getOrElse { exception ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingBalances = false,
+                        error = exception.message ?: "Failed to verify network"
+                    )
+                }
+                return@launch
+            }
+
             // Use the address from scanned card
             val address = cardInfo.walletAddress
 
@@ -275,6 +286,18 @@ class MainViewModel : ViewModel() {
                     return@launch
                 }
 
+                // Make sure the RPC really serves the configured chain before reading
+                // nonce / gas / balances for this transaction.
+                web3Manager.verifyChain().getOrElse { exception ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = exception.message ?: "Failed to verify network"
+                        )
+                    }
+                    return@launch
+                }
+
                 // Get nonce and gas price
                 val nonceResult = web3Manager.getNonce(fromAddress)
                 val nonce = nonceResult.getOrElse { exception ->
@@ -412,6 +435,17 @@ class MainViewModel : ViewModel() {
             }
 
             _uiState.update { it.copy(isLoading = true, error = null) }
+
+            // Precondition: the RPC must serve the configured chain before anything is signed.
+            web3Manager.verifyChain().getOrElse { exception ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = exception.message ?: "Failed to verify network"
+                    )
+                }
+                return@launch
+            }
 
             Timber.d("=== TRANSACTION DETAILS ===")
             Timber.d("From address (cardInfo): ${cardInfo.walletAddress}")

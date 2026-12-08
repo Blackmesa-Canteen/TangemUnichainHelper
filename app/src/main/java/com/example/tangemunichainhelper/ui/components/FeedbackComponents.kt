@@ -1,19 +1,21 @@
 package com.example.tangemunichainhelper.ui.components
 
+import android.content.ClipData
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.tangemunichainhelper.ui.ErrorInfo
 import com.example.tangemunichainhelper.ui.ErrorType
 import com.example.tangemunichainhelper.ui.TransactionResult
 import java.math.RoundingMode
+import kotlinx.coroutines.launch
 
 /**
  * Displays error information with categorization and helpful suggestions.
@@ -150,7 +152,12 @@ fun ErrorCard(error: String, onDismiss: () -> Unit) {
  */
 @Composable
 fun TransactionSuccessCard(result: TransactionResult, onDismiss: () -> Unit) {
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    // Same clip as the deprecated ClipboardManager.setText() produced
+    fun copyToClipboard(text: String) {
+        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("plain text", text))) }
+    }
     var copiedField by remember { mutableStateOf<String?>(null) }
 
     // Auto-clear "Copied!" message after 2 seconds
@@ -230,7 +237,7 @@ fun TransactionSuccessCard(result: TransactionResult, onDismiss: () -> Unit) {
                 value = result.shortTxHash,
                 fullValue = result.txHash,
                 onCopy = {
-                    clipboardManager.setText(AnnotatedString(result.txHash))
+                    copyToClipboard(result.txHash)
                     copiedField = "txHash"
                 },
                 isCopied = copiedField == "txHash"
@@ -242,7 +249,7 @@ fun TransactionSuccessCard(result: TransactionResult, onDismiss: () -> Unit) {
                 value = result.shortRecipientAddress,
                 fullValue = result.recipientAddress,
                 onCopy = {
-                    clipboardManager.setText(AnnotatedString(result.recipientAddress))
+                    copyToClipboard(result.recipientAddress)
                     copiedField = "recipient"
                 },
                 isCopied = copiedField == "recipient"
@@ -269,7 +276,7 @@ fun TransactionSuccessCard(result: TransactionResult, onDismiss: () -> Unit) {
             ) {
                 OutlinedButton(
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(result.txHash))
+                        copyToClipboard(result.txHash)
                         copiedField = "txHash"
                     },
                     modifier = Modifier.weight(1f)
@@ -306,7 +313,7 @@ fun TransactionSuccessCard(result: TransactionResult, onDismiss: () -> Unit) {
                     }
                     IconButton(
                         onClick = {
-                            clipboardManager.setText(AnnotatedString(result.explorerUrl))
+                            copyToClipboard(result.explorerUrl)
                             copiedField = "explorer"
                         }
                     ) {

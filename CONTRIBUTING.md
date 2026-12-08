@@ -37,10 +37,10 @@ from official sources and say where they came from in the pull request.
 | Workflow                | Job name                | What it does                                                            |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------- |
 | `ci.yml`                | Test, lint, assemble    | `./gradlew test lint assembleDebug`; required to merge                   |
-| `codeql.yml`            | Analyze (java-kotlin)   | CodeQL `security-extended` queries                                      |
-| `dependency-review.yml` | Dependency review       | Fails on new dependencies with known moderate or worse vulnerabilities, or GPL/AGPL licences |
+| `codeql.yml`            | Analyze (java-kotlin)   | CodeQL `security-extended` queries; required to merge                   |
+| `dependency-review.yml` | Dependency review       | Fails on new dependencies with known moderate or worse vulnerabilities, or GPL/AGPL licences; required to merge |
 
-Do not rename the `Test, lint, assemble` job: branch protection refers to it by name.
+Do not rename these three jobs: branch protection refers to them by name.
 
 ## Dependencies
 

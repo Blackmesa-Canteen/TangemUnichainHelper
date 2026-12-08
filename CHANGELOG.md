@@ -16,9 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Toolchain:** Gradle 8.13 → 9.9.3, AGP 8.13.1 → 9.5.3 (built-in Kotlin, the `kotlin-android`
   plugin is removed), Kotlin 2.0.21 → 2.5.0, compileSdk and targetSdk 36 → 37 (minSdk stays 26).
   targetSdk 37 and Material 1.14.0 have not been tested with a card yet.
+- **Dependency supply chain:** JitPack may now serve only the Tangem SDK group; Google Maven only
+  `androidx.*`, `com.android.*` and `com.google.*`; everything else comes from Maven Central. The
+  Gradle Plugin Portal is no longer a repository of the build.
 - All dependencies are declared in `gradle/libs.versions.toml`; Compose versions come from the
   Compose BOM (2025.11.01: Compose 1.9.5, Material3 1.4.0).
-- Material Components 1.10.0 → 1.14.0, web3j 5.0.1 → 5.0.2, androidx.test.ext:junit 1.1.5 → 1.3.0.
+- Material Components 1.10.0 → 1.14.0, web3j 5.0.1 → 5.0.2.
 - kotlinx-coroutines is now strictly pinned to 1.8.1, the version the app already resolved.
   Tangem SDK 3.9.2 calls `asFlow(BroadcastChannel)`, which was removed in coroutines 1.9.0. The
   pin keeps Compose ≤ 1.9, Lifecycle ≤ 2.9 and Activity ≤ 1.11 until a Tangem SDK release drops
@@ -42,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Each release ships `SHA256SUMS.txt`, a CycloneDX SBOM (`sbom.cdx.json`) and a GitHub build
   provenance attestation for the APK, the SBOM and the checksum file.
+- Gradle dependency verification: `gradle/verification-metadata.xml` pins the SHA-256 of every
+  artifact the build resolves (623 components), so a changed artifact fails the build. See
+  `docs/dependency-verification.md`.
+- `docs/device-test-checklist.md`: what to check on a phone with a card before a release.
 - CodeQL (`security-extended`), dependency review and OpenSSF Scorecard workflows; Dependabot for
   Gradle and GitHub Actions (weekly, 7-day cooldown).
 - `Eip155VectorTest`, which checks the legacy-transaction signing hash, recovery ID and signed
@@ -69,6 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copies n − s without left-padding) that made about 1 in 256 high-S card signatures fail with
   "Could not determine correct recovery ID"; such signatures are now repaired, and only accepted
   when they recover the card's public key.
+- **Edge-to-edge:** the app now handles system bars, display cutouts and the keyboard itself
+  (Android 15+ enforces edge-to-edge for apps targeting API 35+): status bar icons stay light
+  over the top bar, and form fields stay above the keyboard.
 
 ### Security
 
@@ -80,11 +90,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Network switching:** a transfer prepared (or balances loaded) on one chain can no longer be
   used on another chain after switching networks. The network selector is disabled while a
   transfer is being prepared or signed.
+- **Backup:** cloud backup and device transfer explicitly exclude all app data on Android 12+
+  (`data_extraction_rules.xml`); the files were untouched samples before.
 
 ### Removed
 
 - Unused dependencies (core-ktx, appcompat, ui-tooling-preview, espresso-core), the obsolete
   `composeOptions` block and `android.enableJetifier`.
+- `build.sh`, the tracked `.idea/` directory, the template instrumented test and its androidTest
+  dependencies.
 - The `pr.yml` and `security.yml` workflows, replaced by `ci.yml` and the workflows above.
   Gitleaks is no longer run; GitHub secret scanning and push protection cover it.
 - `PROJECT_SUMMARY.md`, an outdated generated summary that described files that do not exist.

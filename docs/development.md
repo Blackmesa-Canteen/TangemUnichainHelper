@@ -22,7 +22,7 @@ properties). Without all four it silently falls back to the debug key, which is 
 `release.yml` checks the certificate of the APK it builds. Never commit a keystore or its
 passwords.
 
-Dependency checksums are verified by Gradle: [dependency-verification.md](dependency-verification.md).
+The Tangem SDK's checksums are verified by Gradle: [dependency-verification.md](dependency-verification.md).
 
 ## Toolchain and pinned versions
 

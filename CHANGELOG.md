@@ -49,9 +49,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature can be copied for an external "verify signed message" tool.
 - Each release ships `SHA256SUMS.txt`, a CycloneDX SBOM (`sbom.cdx.json`) and a GitHub build
   provenance attestation for the APK, the SBOM and the checksum file.
-- Gradle dependency verification: `gradle/verification-metadata.xml` pins the SHA-256 of every
-  artifact the build resolves (623 components), so a changed artifact fails the build. See
-  `docs/dependency-verification.md`.
+- Gradle dependency verification: `gradle/verification-metadata.xml` pins the SHA-256 of the
+  Tangem SDK artifacts (served by JitPack, which can rebuild a version). All other groups are
+  trusted, because Maven Central and Google Maven do not allow a published version to be
+  replaced. See `docs/dependency-verification.md`.
+- Dependabot auto-merge (`dependabot-auto-merge.yml`): patch and minor updates are approved and
+  merged once the required checks pass. Major updates and updates of AGP, Kotlin,
+  kotlinx-coroutines, the Gradle wrapper, the Tangem SDK and web3j wait for the maintainer.
+  Updates that cannot work with kotlinx-coroutines 1.8.1 or minSdk 26 are not proposed.
+- `AGENTS.md` describes the release procedure and the dependency maintenance rules.
+- `docs/roadmap.md`: what is planned next, starting with the Tangem SDK upgrade.
 - `docs/device-test-checklist.md`: what to check on a phone with a card before a release.
 - CodeQL (`security-extended`), dependency review and OpenSSF Scorecard workflows; Dependabot for
   Gradle and GitHub Actions (weekly, 7-day cooldown).

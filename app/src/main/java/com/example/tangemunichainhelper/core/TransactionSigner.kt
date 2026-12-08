@@ -106,7 +106,8 @@ object TransactionSigner {
      * @param signature 64-byte ECDSA signature (r || s)
      * @param expectedPublicKey The expected public key (33, 64, or 65 bytes)
      * @return The correct recovery ID (0 or 1)
-     * @throws IllegalStateException if neither recovery ID produces the expected public key
+     * @throws IllegalStateException if neither recovery ID produces the expected public key,
+     *   or if the expected public key cannot be decompressed or has an unexpected size
      */
     fun findRecoveryId(
         txHash: ByteArray,
@@ -132,7 +133,11 @@ object TransactionSigner {
                     decompressed
                 } catch (e: Exception) {
                     Timber.e("Failed to decompress key: ${e.message}")
-                    return 0
+                    // Never guess a recovery ID: a wrong one produces a transaction from a different sender.
+                    throw IllegalStateException(
+                        "Could not determine recovery ID: failed to decompress expected public key (${e.message})",
+                        e
+                    )
                 }
             }
             65 -> {
@@ -145,7 +150,9 @@ object TransactionSigner {
             }
             else -> {
                 Timber.e("Unexpected public key size: ${expectedPublicKey.size}")
-                return 0
+                throw IllegalStateException(
+                    "Could not determine recovery ID: unexpected public key size ${expectedPublicKey.size} bytes"
+                )
             }
         }
 

@@ -61,7 +61,12 @@ only checks that you can afford it, so read the fee before you sign.
 **What else is out of the app's hands.** A mistyped recipient: the EIP-55 checksum catches typos
 only in mixed-case addresses. Token contract addresses and decimals are built in; a modified build
 with a wrong address can send tokens to the wrong contract. The Tangem card, its firmware and the
-Tangem SDK are trusted as they are.
+Tangem SDK are trusted as they are. The app cannot tell a genuine Tangem card from a fake one:
+the SDK's online check uses a server that no longer exists, so the app runs only the offline
+check, which shows that the card holds the key it reports, not that Tangem made it
+([details](docs/signing-design.md#card-attestation-is-offline)). Buy cards from Tangem or a
+reseller it names, and check a second-hand card in the official Tangem app first: a fake card can
+hold a wallet key someone else knows.
 
 ## Scope
 

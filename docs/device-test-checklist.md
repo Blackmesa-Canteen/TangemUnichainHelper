@@ -23,7 +23,7 @@ adb logcat | grep -E "AndroidRuntime|NoSuchMethod|NoClassDefFound|InflateExcepti
 6. **Scan card.** The SDK sheet slides up and sits fully above the gesture handle or button bar,
    with the phone-and-card animation and the "How to" button visible. Tap the card: success tick,
    the sheet closes, the address and balances appear. Failure: no sheet, a crash, the sheet partly
-   under the navigation bar, or a stuck spinner.
+   under the navigation bar, a stuck spinner, or an "Online attestation failed" dialog.
 7. **Cancel paths.** For each, start a scan, cancel, then scan again and confirm it still works:
    swipe the sheet down; back gesture (the sheet closes and the app stays open); tap the dimmed
    area above the sheet. Failure: back closes the app, the sheet will not close, or the app stays

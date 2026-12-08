@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `docs/verifying-releases.md`, and new `SECURITY.md`, `CONTRIBUTING.md` and `AGENTS.md`.
 - `SECURITY_AUDIT.md` moved to `docs/security-self-review-2025-12.md` and is retitled as what it
   is: an AI-written self-review of v1.1.0, not an independent audit.
+- **Card scan:** the Tangem SDK now runs offline card attestation. Every scan showed "Online
+  attestation failed" because the server Tangem SDK 3.9.2 asks (`verify.tangem.com`) no longer
+  exists. The card still proves it holds its card key; the app no longer sends the card ID and
+  card public key to Tangem, and cannot tell a genuine card from a fake one (see `SECURITY.md`).
 
 ### Added
 

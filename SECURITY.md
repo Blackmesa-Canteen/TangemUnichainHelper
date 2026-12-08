@@ -1,111 +1,87 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Reporting a vulnerability
 
-The following versions of Tangem Unichain Helper receive security updates:
+Report vulnerabilities privately through GitHub's private vulnerability reporting: open the
+repository's **Security** tab and choose **Report a vulnerability**
+(https://github.com/Blackmesa-Canteen/TangemUnichainHelper/security/advisories/new). This is the
+only reporting channel.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.2.x   | :white_check_mark: |
-| 1.1.x   | :white_check_mark: |
-| 1.0.x   | :x:                |
+Do not open a public issue, pull request or discussion for a suspected vulnerability.
 
-We recommend always using the latest version for the best security.
+Include what you found, how to reproduce it, the affected version or commit, and the impact you
+expect. Never include a seed phrase, private key, card access code, or keystore details. Wallet
+addresses and transaction hashes are public, but you may redact them.
 
-## Security Model
+This app is maintained by one person in their spare time. Every report is read, but there is no
+fixed response or fix time. A confirmed vulnerability is fixed in a new release and published as
+a GitHub security advisory, crediting the reporter unless they prefer otherwise.
 
-### What This App Does
+## Supported versions
 
-- **Signs transactions** using your Tangem hardware wallet (private keys never leave the card)
-- **Connects to blockchain RPCs** over HTTPS to broadcast transactions
-- **Displays balances** by querying public blockchain data
+| Version            | Supported                                    |
+| ------------------ | -------------------------------------------- |
+| Latest 2.x release | yes                                          |
+| 1.x                | no                                           |
+| `main` branch      | best effort; fixes land here first           |
 
-### What This App Does NOT Do
+2.0.0 changes the package name, so it installs as a new app and 1.x cannot be updated to it in
+place. Fixes therefore go to 2.x only; 1.x users should uninstall 1.x and install the latest
+release. There are no backports. Until 2.0.0 is published, fixes land on `main`.
 
-- Store private keys (they remain in the Tangem secure element)
-- Store passwords or sensitive credentials
-- Collect or transmit personal data
-- Require account registration
+## Threat model
 
-### Security Architecture
+**What the app protects against.** The private key stays on the Tangem card; the app only sees
+public keys and signatures, stores nothing on the phone (Android backup is disabled), sends no
+analytics, and logs nothing in release builds. Before it loads balances, prepares a transfer, or
+signs, it asks the RPC for `eth_chainId` and stops on a mismatch, and the signed transaction is
+bound to that chain ID (EIP-155), so it is not valid on another chain. A prepared transfer is
+bound to the chain it was prepared on, the pending nonce is checked again right before signing,
+amounts are converted exactly, and the recovery ID is never guessed: a signature that does not
+recover the card's own public key is not sent.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    Android App                               │
-│  - Creates unsigned transaction                              │
-│  - Sends hash to Tangem card for signing                    │
-│  - Broadcasts signed transaction to blockchain              │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│              Tangem Card (Secure Element)                    │
-│  - Stores private keys (never exported)                     │
-│  - Signs transaction hashes                                  │
-│  - Requires physical card + access code                     │
-└─────────────────────────────────────────────────────────────┘
-```
+**The card cannot check what it signs.** A Tangem card has no screen. It signs any 32-byte hash
+the app gives it, and the hash does not show the recipient or the amount. The confirmation screen
+in the app is the only place you see what will be signed. So the app, and the phone it runs on,
+are what you trust. A tampered APK or a compromised phone (malware with accessibility or root
+access, for example) can show you one transfer and have the card sign another. Install only a
+release you have verified ([docs/verifying-releases.md](docs/verifying-releases.md)), and use a
+phone you trust.
 
-## Reporting a Vulnerability
+**What a malicious or broken RPC endpoint can and cannot do.** The endpoints are fixed in the app
+(`core/Chain.kt`) and use HTTPS with Android's normal certificate checks, without pinning. An
+endpoint the app talks to can lie about balances, the nonce, the gas price and the gas estimate,
+or refuse to broadcast. It cannot change the recipient or the amount, which come from your input,
+and it cannot make the app sign for another chain: the chain ID is checked, and a mismatch stops
+the app. A very high gas price would show up as a high fee on the confirmation screen; the app
+only checks that you can afford it, so read the fee before you sign.
 
-We take security seriously. If you discover a security vulnerability, please report it responsibly.
-
-### How to Report
-
-1. **DO NOT** open a public GitHub issue for security vulnerabilities
-2. **Email** the maintainer directly (check the repository for contact info)
-3. **Or** use [GitHub's private vulnerability reporting](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/security/advisories/new) if enabled
-
-### What to Include
-
-- Description of the vulnerability
-- Steps to reproduce
-- Potential impact
-- Suggested fix (if any)
-
-### Response Timeline
-
-| Action | Timeframe |
-|--------|-----------|
-| Initial acknowledgment | 48 hours |
-| Preliminary assessment | 7 days |
-| Fix development | 14-30 days (depending on severity) |
-| Public disclosure | After fix is released |
-
-### What to Expect
-
-- **Accepted**: We'll work on a fix, credit you in the release notes (unless you prefer anonymity), and notify you when the fix is released
-- **Declined**: We'll explain why we don't consider it a vulnerability (e.g., intended behavior, out of scope)
-
-## Security Best Practices for Users
-
-1. **Keep your Tangem card secure** - It's your private key
-2. **Verify addresses carefully** - Always double-check recipient addresses
-3. **Use the latest app version** - We fix security issues in updates
-4. **Download only from trusted sources** - GitHub releases or official channels
-5. **Verify APK signatures** - Ensure the APK is signed by the official release key
+**What else is out of the app's hands.** A mistyped recipient: the EIP-55 checksum catches typos
+only in mixed-case addresses. Token contract addresses and decimals are built in; a modified build
+with a wrong address can send tokens to the wrong contract. The Tangem card, its firmware and the
+Tangem SDK are trusted as they are.
 
 ## Scope
 
-### In Scope
+In scope, for example:
 
-- Vulnerabilities in the Android application code
-- Issues with transaction signing or encoding
-- Address validation bypasses
-- Sensitive data exposure
+- Anything that makes the app sign or send a transaction other than the one shown on the
+  confirmation screen, or for another chain than the one selected.
+- Bypassing the chain ID check, the nonce re-check, the amount precision check, or the recovery
+  ID check.
+- The app storing, logging (in release builds) or transmitting key material, signatures or
+  personal data.
+- Wrong built-in chain IDs, RPC endpoints or token contract addresses.
+- This repository's release workflow, signing setup, dependencies and GitHub workflows (supply
+  chain).
 
-### Out of Scope
+Out of scope:
 
-- Vulnerabilities in third-party dependencies (report to upstream)
-- Tangem SDK vulnerabilities (report to [Tangem](https://tangem.com))
-- Blockchain network issues
-- Social engineering attacks
-- Physical attacks on devices
-
-## Security Audits
-
-See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for the latest security audit report.
-
----
-
-Thank you for helping keep Tangem Unichain Helper secure!
+- Vulnerabilities in the Tangem SDK, card firmware or the Tangem app: report them to
+  [Tangem](https://tangem.com).
+- Vulnerabilities in web3j or other dependencies that do not affect this app: report them
+  upstream.
+- Problems of the chains or RPC providers themselves.
+- Attacks that need a phone that is already compromised, or physical access to an unlocked phone
+  and the card.
+- Debug builds logging transaction data: they are meant to.

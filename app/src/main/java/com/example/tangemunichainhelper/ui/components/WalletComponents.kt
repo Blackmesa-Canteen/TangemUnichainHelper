@@ -77,7 +77,9 @@ fun CardScanSection(
 @Composable
 fun ChainSelector(
     selectedChain: Chain,
-    onChainSelected: (Chain) -> Unit
+    onChainSelected: (Chain) -> Unit,
+    /** False while a transfer is being prepared or signed: switching chains mid-flow is not allowed. */
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -93,13 +95,14 @@ fun ChainSelector(
             )
 
             ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = it }
+                expanded = expanded && enabled,
+                onExpandedChange = { expanded = enabled && it }
             ) {
                 OutlinedTextField(
                     value = selectedChain.name,
                     onValueChange = {},
                     readOnly = true,
+                    enabled = enabled,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                     modifier = Modifier
                         .menuAnchor()
@@ -108,7 +111,7 @@ fun ChainSelector(
                 )
 
                 ExposedDropdownMenu(
-                    expanded = expanded,
+                    expanded = expanded && enabled,
                     onDismissRequest = { expanded = false }
                 ) {
                     ChainRegistry.allChains.forEach { chain ->
@@ -131,7 +134,8 @@ fun ChainSelector(
                             onClick = {
                                 onChainSelected(chain)
                                 expanded = false
-                            }
+                            },
+                            enabled = enabled
                         )
                     }
                 }

@@ -6,13 +6,13 @@ plugins {
 android {
     namespace = "com.example.tangemunichainhelper"
     compileSdk {
-        version = release(36)
+        version = release(37)
     }
 
     defaultConfig {
         applicationId = "com.example.tangemunichainhelper"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
 
         // Version from gradle.properties (can be overridden by CI)
         val versionCodeProp = project.findProperty("VERSION_CODE")?.toString()?.toIntOrNull() ?: 1

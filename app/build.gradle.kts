@@ -21,7 +21,6 @@ android {
         versionCode = versionCodeProp
         versionName = versionNameProp
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -123,5 +122,4 @@ dependencies {
     implementation(libs.timber)
 
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
 }

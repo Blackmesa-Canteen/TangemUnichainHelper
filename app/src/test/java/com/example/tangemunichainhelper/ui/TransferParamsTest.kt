@@ -34,6 +34,26 @@ class TransferParamsTest {
     }
 
     @Test
+    fun `displaySymbol names the token actually being sent`() {
+        // The confirmation screen used to show "ETH" for every non-USDC token, including USDT
+        assertEquals("USDT", params(TokenRegistry.USDT, Chain.Unichain).displaySymbol)
+        assertEquals("USDC", params(TokenRegistry.USDC, Chain.Unichain).displaySymbol)
+        assertEquals("ETH", params(TokenRegistry.Native, Chain.Unichain).displaySymbol)
+    }
+
+    @Test
+    fun `displaySymbol uses the chain's native currency symbol`() {
+        val polygonLike = Chain.Custom(
+            chainId = 137L,
+            name = "Polygon",
+            nativeCurrencySymbol = "POL",
+            explorerUrl = "https://polygonscan.com",
+            rpcUrls = listOf("https://polygon-rpc.com")
+        )
+        assertEquals("POL", params(TokenRegistry.Native, polygonLike).displaySymbol)
+    }
+
+    @Test
     fun `params prepared on one chain are not valid after switching to another`() {
         val onUnichain = params(TokenRegistry.Native, Chain.Unichain)
 

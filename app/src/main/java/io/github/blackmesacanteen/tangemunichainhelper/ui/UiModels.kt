@@ -23,8 +23,10 @@ data class UiState(
     val transferParams: TransferParams? = null,
     /** Detailed result of the last successful transaction. */
     val lastTransactionResult: TransactionResult? = null,
-    /** The card signing check, from the shown message to its verified signature. */
+    /** The open card signing check panel, from the shown message to its verified signature. */
     val signingCheck: SigningCheckState? = null,
+    /** A signing check passed for the scanned card in this session. Reset by a new scan; not stored. */
+    val signingCheckPassed: Boolean = false,
     val error: String? = null
 ) {
     /** Get balance for a specific token. Returns ZERO if not loaded. */

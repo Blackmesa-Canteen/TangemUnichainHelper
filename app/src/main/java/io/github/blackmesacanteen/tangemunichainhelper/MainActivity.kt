@@ -103,11 +103,25 @@ fun MainScreen(viewModel: MainViewModel) {
             CardScanSection(
                 cardInfo = uiState.cardInfo,
                 isLoading = uiState.isLoading,
-                onScanCard = { viewModel.scanCard() }
+                onScanCard = { viewModel.scanCard() },
+                signingCheckPassed = uiState.signingCheckPassed,
+                signingCheckOpen = uiState.signingCheck != null,
+                onStartSigningCheck = { viewModel.startSigningCheck() }
             )
 
-            // Balances Section
             if (uiState.cardInfo != null) {
+                // Optional card signing check, opened from the card section: no funds, no
+                // network, nothing sent, and it never gates a transfer
+                uiState.signingCheck?.let { signingCheck ->
+                    SigningCheckSection(
+                        signingCheck = signingCheck,
+                        isLoading = uiState.isLoading,
+                        onSign = { viewModel.checkCardSigning() },
+                        onDismiss = { viewModel.dismissSigningCheck() }
+                    )
+                }
+
+                // Balances Section
                 BalancesSectionDynamic(
                     chain = uiState.selectedChain,
                     tokenBalances = uiState.tokenBalances,
@@ -143,15 +157,6 @@ fun MainScreen(viewModel: MainViewModel) {
                         }
                     )
                 }
-
-                // Card signing check: no funds, no network, nothing sent
-                SigningCheckSection(
-                    signingCheck = uiState.signingCheck,
-                    isLoading = uiState.isLoading,
-                    onStart = { viewModel.startSigningCheck() },
-                    onSign = { viewModel.checkCardSigning() },
-                    onDismiss = { viewModel.dismissSigningCheck() }
-                )
             }
         }
     }

@@ -55,6 +55,7 @@ class MainViewModel : ViewModel() {
                                 isLoading = false,
                                 cardInfo = cardInfo,
                                 signingCheck = null,
+                                signingCheckPassed = false,
                                 error = null
                             )
                         }
@@ -742,6 +743,7 @@ class MainViewModel : ViewModel() {
                     it.copy(
                         isLoading = false,
                         signingCheck = check.copy(signatureHex = Numeric.toHexString(personalSignature)),
+                        signingCheckPassed = true,
                         error = null
                     )
                 }

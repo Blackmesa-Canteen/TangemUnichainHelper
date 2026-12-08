@@ -12,10 +12,7 @@ android {
     defaultConfig {
         applicationId = "com.example.tangemunichainhelper"
         minSdk = 26
-        // compileSdk is 37, but targetSdk stays at 36 until the app has been tested with a card on
-        // an Android 17 device: targeting 37 opts in to Android 17 behaviour changes, and the
-        // Tangem SDK 3.9.2 NFC session predates them.
-        targetSdk = 36
+        targetSdk = 37
 
         // Version from gradle.properties (can be overridden by CI)
         val versionCodeProp = project.findProperty("VERSION_CODE")?.toString()?.toIntOrNull() ?: 1

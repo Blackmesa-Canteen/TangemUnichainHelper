@@ -1,104 +1,94 @@
-# Contributing to Tangem Unichain Helper
+# Contributing
 
-Thank you for your interest in contributing! This project helps Tangem card users transfer assets on Unichain.
+## The signing path
 
-## How to Contribute
+This app moves real funds, and the card signs whatever hash the app gives it. The signing path
+is:
 
-### Reporting Bugs
+- `core/TransactionSigner.kt`
+- `core/TangemManager.kt`
+- the sign, encode and broadcast steps of `ui/MainViewModel.kt` (`executeTransfer`), together
+  with the signing hash in `core/Web3Manager.kt` (`getTransactionHashForTangemSigning`)
 
-1. **Search existing issues** first to avoid duplicates
-2. Open a new issue with:
-   - Clear title describing the problem
-   - Steps to reproduce
-   - Expected vs actual behavior
-   - Device model and Android version
-   - Tangem card firmware version (if relevant)
+A change there needs two things in the pull request: evidence from the Tangem SDK or web3j
+source (file, version and what it shows) for why the change is right, and a unit test that fails
+without it. Every unusual part of this code exists because the simpler version failed; read
+[docs/signing-design.md](docs/signing-design.md) first. Changes to signing, NFC or the Tangem SDK
+version also need a test with a real card, reported in the pull request.
 
-### Suggesting Features
+## Setup
 
-Open an issue with the `enhancement` label describing:
-- What problem does this solve?
-- How would it work?
-- Any implementation ideas?
+Requirements: JDK 21 and the Android SDK with platform 37. Details, the architecture and the
+transfer flow: [docs/development.md](docs/development.md).
 
-### Submitting Code
-
-1. **Fork** the repository
-2. **Create a branch** from `main`:
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-3. **Make your changes**
-4. **Test thoroughly** on a real device with a Tangem card
-5. **Commit** with clear messages:
-   ```bash
-   git commit -m "Add: brief description of change"
-   ```
-6. **Push** to your fork:
-   ```bash
-   git push origin feature/your-feature-name
-   ```
-7. **Open a Pull Request** against `main`
-
-## Development Setup
-
-### Requirements
-
-- Android Studio Ladybug (2024.2) or newer
-- JDK 17
-- Android device with NFC for testing
-- Tangem card for testing
-
-### Building
-
-```bash
-# Clone your fork
-git clone https://github.com/YOUR_USERNAME/tangem-unichain-helper.git
-cd tangem-unichain-helper
-
-# Build
-./gradlew assembleDebug
+```sh
+./gradlew test lint assembleDebug
 ```
 
-### Code Style
+Run that before pushing. Unit tests never touch a card or a network.
 
-- Follow Kotlin coding conventions
-- Use meaningful variable and function names
-- Add comments for complex logic
-- Keep functions focused and small
+Adding a chain or a token:
+[docs/development.md](docs/development.md#adding-a-chain) and
+[docs/development.md](docs/development.md#adding-a-token). Take chain IDs and contract addresses
+from official sources and say where they came from in the pull request.
 
-## Pull Request Guidelines
+## Checks on pull requests
 
-- **One feature per PR** - Keep PRs focused
-- **Update documentation** if needed
-- **Test on real device** - Emulators don't support NFC
-- **Describe your changes** in the PR description
-- **Link related issues** if applicable
+| Workflow                | Job name                | What it does                                                            |
+| ----------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| `ci.yml`                | Test, lint, assemble    | `./gradlew test lint assembleDebug`; required to merge                   |
+| `codeql.yml`            | Analyze (java-kotlin)   | CodeQL `security-extended` queries                                      |
+| `dependency-review.yml` | Dependency review       | Fails on new dependencies with known moderate or worse vulnerabilities, or GPL/AGPL licences |
 
-## Adding New Tokens
+Do not rename the `Test, lint, assemble` job: branch protection refers to it by name.
 
-See [DEVELOPER.md](DEVELOPER.md#adding-new-tokens) for step-by-step instructions.
+## Dependencies
 
-## Adding Network Support
+Explain any new dependency in the pull request. Gradle verifies dependency checksums; see
+[docs/dependency-verification.md](docs/dependency-verification.md) for how to update them.
+Dependabot proposes Gradle and GitHub Actions updates weekly, after a 7-day cooldown. Some
+versions are held on purpose (kotlinx-coroutines is strictly 1.8.1 because of the Tangem SDK);
+the reasons are in [docs/development.md](docs/development.md#toolchain-and-pinned-versions).
+GitHub Actions are pinned to commit SHAs.
 
-See [DEVELOPER.md](DEVELOPER.md#adding-new-networks) for details on supporting other EVM chains.
+## Commits and pull requests
 
-## Security
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) as in the
+  history: `feat:`, `fix:`, `docs:`, `test:`, `build:`, `ci:`, `chore:`, `refactor:`
+  (Dependabot uses `deps:`). Explain why in the body when it is not obvious.
+- One logical change per commit, one topic per pull request.
+- Add user-visible changes to `CHANGELOG.md` under `## [Unreleased]`.
+- No DCO or CLA: by contributing you agree that your work is released under the MIT licence.
+- Never commit keystores, passwords, seed phrases, private keys, or logs from a real card.
 
-- **Never commit** test wallet addresses or real funds
-- **Never log** sensitive data like signatures
-- **Review** the security considerations in DEVELOPER.md
+## Bugs and security issues
 
-## Questions?
+Bugs: open an issue with the form; leave out secrets. Security issues: report privately as
+described in [SECURITY.md](SECURITY.md). By taking part you agree to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
-- Check existing issues and documentation first
-- Open an issue for technical questions
-- Be patient and respectful
+## Releases (maintainer)
 
-## License
+`release.yml` runs on a pushed `vX.Y.Z` tag and enforces the steps below.
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+1. In one pull request, set `VERSION_NAME` to `X.Y.Z` and raise `VERSION_CODE` by one in
+   `gradle.properties`, and move the `Unreleased` section of `CHANGELOG.md` to
+   `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. The workflow takes the
+   release notes from that section and fails if it is missing or empty.
+2. Merge the pull request into `main`.
+3. Tag the merge commit on `main` and push the tag:
+   `git tag -s vX.Y.Z <commit> && git push origin vX.Y.Z`. The workflow fails if the tag is not
+   `v` plus `VERSION_NAME` or the commit is not on `main`. A version with a `-` (for example
+   `2.1.0-rc.1`) is published as a pre-release.
+4. The `Verify, test, SBOM` job runs the unit tests and builds the SBOM. Then approve the
+   deployment to the `release` environment; only that job sees the keystore.
+5. In the run summary, check the signing certificate: SHA-256
+   `847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065`, DN
+   `CN=Worker, OU=996, O=Company, L=Tokyo, ST=Japan, C=JP`. Setting the repository variable
+   `RELEASE_CERT_SHA256` to that value makes the workflow enforce it.
+6. Check the release page (APK, `sbom.cdx.json`, `SHA256SUMS.txt`) and verify the APK as in
+   [docs/verifying-releases.md](docs/verifying-releases.md).
 
----
+## AI agents
 
-Thank you for helping improve this project!
+Point an AI coding agent at [AGENTS.md](AGENTS.md) first.

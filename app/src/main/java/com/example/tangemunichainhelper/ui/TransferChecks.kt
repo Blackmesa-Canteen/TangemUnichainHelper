@@ -1,13 +1,54 @@
 package com.example.tangemunichainhelper.ui
 
 import com.example.tangemunichainhelper.core.Token
+import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
 
 /**
  * Pure pre-flight checks for a transfer. Each returns a user-facing error message,
  * or null when the check passes.
  */
 object TransferChecks {
+
+    /** Gas fee in native currency units (rounded up, so the check never underestimates). */
+    fun gasCostNative(gasPrice: BigInteger, gasLimit: BigInteger): BigDecimal =
+        BigDecimal(gasPrice.multiply(gasLimit)).divide(BigDecimal.TEN.pow(18), 18, RoundingMode.UP)
+
+    /**
+     * Funds check used when a transfer is prepared and when its gas is edited.
+     * - Native: amount + fee must not exceed the native balance.
+     * - ERC-20: fee must not exceed the native balance, and amount must not exceed the token balance.
+     */
+    fun insufficientFundsError(
+        token: Token,
+        amount: BigDecimal,
+        gasPrice: BigInteger,
+        gasLimit: BigInteger,
+        nativeBalance: BigDecimal,
+        tokenBalance: BigDecimal,
+        nativeSymbol: String
+    ): String? {
+        val gasCost = gasCostNative(gasPrice, gasLimit)
+        return when (token) {
+            is Token.Native -> {
+                val totalNeeded = amount + gasCost
+                if (nativeBalance < totalNeeded) {
+                    val maxSendable = (nativeBalance - gasCost).coerceAtLeast(BigDecimal.ZERO)
+                    "Insufficient $nativeSymbol. You need ${totalNeeded.setScale(8, RoundingMode.UP).stripTrailingZeros().toPlainString()} $nativeSymbol (amount + gas), but have ${nativeBalance.setScale(8, RoundingMode.DOWN).stripTrailingZeros().toPlainString()} $nativeSymbol. Max sendable: ${maxSendable.setScale(8, RoundingMode.DOWN).stripTrailingZeros().toPlainString()} $nativeSymbol"
+                } else {
+                    null
+                }
+            }
+            is Token.ERC20 -> when {
+                nativeBalance < gasCost ->
+                    "Insufficient $nativeSymbol for gas. You need at least ${gasCost.setScale(8, RoundingMode.UP).stripTrailingZeros().toPlainString()} $nativeSymbol for gas fees."
+                tokenBalance < amount ->
+                    "Insufficient ${token.symbol} balance. You have ${tokenBalance.stripTrailingZeros().toPlainString()} ${token.symbol}."
+                else -> null
+            }
+        }
+    }
 
     /**
      * Gas limit to use for a transfer, given the estimate result.

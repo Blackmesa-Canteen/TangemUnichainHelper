@@ -86,7 +86,8 @@ fun MainScreen(viewModel: MainViewModel) {
             // Network Selection
             ChainSelector(
                 selectedChain = uiState.selectedChain,
-                onChainSelected = { viewModel.selectChain(it) }
+                onChainSelected = { viewModel.selectChain(it) },
+                enabled = !uiState.isLoading
             )
 
             // Card Scan Section

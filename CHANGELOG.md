@@ -24,8 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Amount precision**: amounts with more decimals than the token supports (e.g. `1.2345678` USDC) are rejected with a clear error instead of being silently truncated
 - **Recovery ID**: signing now fails if the card's public key cannot be decompressed or has an unexpected size, instead of guessing recovery ID 0
 - **Chain verification**: `eth_chainId` is checked before balances are loaded and before a transfer is prepared or signed; a mismatch is a hard error. Reads fall back to the next URL in `Chain.rpcUrls` when an endpoint is unreachable
-- **Network switching**: a transfer prepared (or balances loaded) on one chain can no longer be used on another chain after switching networks
-- **Confirmation screen**: shows the real token symbol (a USDT transfer was shown as ETH)
+- **Network switching**: a transfer prepared (or balances loaded) on one chain can no longer be used on another chain after switching networks. The network selector is disabled while a transfer is being prepared or signed
+- **Confirmation screen**: shows the real token symbol (a USDT transfer was shown as ETH) and the network the transfer was prepared for
+- **Stale nonce**: the pending nonce is fetched again right before signing; if another transaction was sent from the account meanwhile, the transfer must be prepared again
+- **ERC-20 gas estimation**: a failed estimate now stops preparation with a clear error instead of silently using a default gas limit (the transfer would probably revert). Native transfers keep the 21000 default
+- **Gas edits**: edited gas values are checked against the balance (amount + fee, or fee for token transfers) before they are accepted
+- **Error messages**: the generic network error no longer names Unichain when another network is selected
 
 ## [1.2.1] - 2025-12-19
 

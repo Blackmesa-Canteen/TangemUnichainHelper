@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-08
+
+Release candidate for 2.0.0, published to try the new release workflow and signing key.
+
 ### Changed
 
 - **Breaking:** the package name and application ID change from the Android Studio template
@@ -289,7 +293,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Access code required for every signature
 - Open source for audit
 
-[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v2.0.0-rc.1...HEAD
+[2.0.0-rc.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.1...v2.0.0-rc.1
 [1.2.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.1...v1.1.2

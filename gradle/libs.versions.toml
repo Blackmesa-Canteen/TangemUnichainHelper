@@ -7,7 +7,8 @@ activityCompose = "1.11.0"
 lifecycle = "2.9.4"
 tangemSdk = "3.9.2"
 web3j = "5.0.1"
-coroutines = "1.6.4"
+# Strict: Tangem SDK 3.9.2 needs FlowKt.asFlow(BroadcastChannel), removed in 1.9.0. See app/build.gradle.kts.
+coroutines = { strictly = "1.8.1" }
 timber = "5.0.1"
 junit = "4.13.2"
 junitVersion = "1.1.5"

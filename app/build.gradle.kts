@@ -107,9 +107,15 @@ dependencies {
     implementation(libs.web3j.core)
     implementation(libs.web3j.crypto)
 
-    // Coroutines
-    // Force use older coroutines version compatible with Tangem SDK
-    // Tangem SDK is trying to use a deprecated Kotlin Coroutines API (BroadcastChannel.asFlow()) that was removed in newer versions of kotlinx-coroutines.
+    // Coroutines: held at 1.8.1 with a strict version (see "coroutines" in libs.versions.toml).
+    // Tangem SDK 3.9.2 (core-3.9.2.jar, CardSession$start$2/3/4, i.e. every scanCard/sign session)
+    // calls kotlinx.coroutines.flow.FlowKt.asFlow(BroadcastChannel). kotlinx-coroutines-core-jvm
+    // 1.8.1 still has that method; 1.9.0 removed it, so with >= 1.9.0 the app builds but throws
+    // NoSuchMethodError on the first card tap. 1.8.1 is what the released app has been resolving
+    // all along (the old 1.6.4 declaration was silently raised by AndroidX). The strict version
+    // makes Gradle fail resolution if any dependency (e.g. Compose >= 1.10, Lifecycle >= 2.10,
+    // Activity >= 1.12, Core >= 1.18) needs >= 1.9.0. Lift it only together with a Tangem SDK
+    // release that no longer references BroadcastChannel.
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
 

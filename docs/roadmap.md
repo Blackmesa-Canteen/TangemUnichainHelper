@@ -43,12 +43,6 @@ version names such as `releases-6.12-697`).
 anyone building from source would need a personal token with `read:packages`. Whether to accept
 that, or to find another way to obtain the SDK, is undecided.
 
-## 2. A funded end-to-end test of the current build
-
-The build after the 2.0.0 changes has been tested on a phone with a card up to the card signing
-check, which exercises the NFC session and the signature handling but sends nothing. A Sepolia
-transfer (prepare, sign, broadcast) with test ETH has not been run on it yet.
-
 ## Not planned
 
 - EIP-1559 fees. Legacy transactions with EIP-155 work on the supported chains, and a second

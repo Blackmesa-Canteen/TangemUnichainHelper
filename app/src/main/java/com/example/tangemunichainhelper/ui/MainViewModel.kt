@@ -95,9 +95,12 @@ class MainViewModel : ViewModel() {
             }
 
             _uiState.update { it.copy(isLoadingBalances = true) }
+            val chain = web3Manager.currentChain
 
             // Only show balances from an RPC that serves the selected chain
             web3Manager.verifyChain().getOrElse { exception ->
+                // A newer load for the newly selected chain owns the UI state now
+                if (web3Manager.currentChain.chainId != chain.chainId) return@launch
                 _uiState.update {
                     it.copy(
                         isLoadingBalances = false,
@@ -123,6 +126,13 @@ class MainViewModel : ViewModel() {
             val errorMessage = if (errors.isNotEmpty()) {
                 "Failed to load: ${errors.keys.joinToString(", ")}"
             } else null
+
+            // The user may have switched network while this was loading; these balances
+            // belong to the old chain and must not be shown (or used for validation).
+            if (web3Manager.currentChain.chainId != chain.chainId) {
+                Timber.d("Discarding ${chain.name} balances after network switch")
+                return@launch
+            }
 
             _uiState.update {
                 it.copy(
@@ -223,6 +233,7 @@ class MainViewModel : ViewModel() {
             }
 
             _uiState.update { it.copy(isLoading = true, error = null) }
+            val preparedChain = web3Manager.currentChain
 
             try {
                 val fromAddress = cardInfo.walletAddress
@@ -378,6 +389,18 @@ class MainViewModel : ViewModel() {
                     }
                 }
 
+                // Nonce, gas price and balances above were read from preparedChain. If the
+                // user switched network meanwhile, they must not be used on the new chain.
+                if (web3Manager.currentChain.chainId != preparedChain.chainId) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = "The selected chain changed while preparing the transfer. Please prepare it again."
+                        )
+                    }
+                    return@launch
+                }
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -387,7 +410,8 @@ class MainViewModel : ViewModel() {
                             token = token,
                             gasPrice = gasPrice,
                             gasLimit = gasLimit,
-                            nonce = nonce
+                            nonce = nonce,
+                            chain = preparedChain
                         )
                     )
                 }
@@ -435,6 +459,19 @@ class MainViewModel : ViewModel() {
             }
 
             _uiState.update { it.copy(isLoading = true, error = null) }
+
+            // Precondition: the transfer must have been prepared on the current chain
+            // (nonce, gas price and token contract are chain-specific).
+            if (!transferParams.isValidOn(web3Manager.currentChain)) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        transferParams = null,
+                        error = "The selected chain changed after the transfer was prepared. Please prepare it again."
+                    )
+                }
+                return@launch
+            }
 
             // Precondition: the RPC must serve the configured chain before anything is signed.
             web3Manager.verifyChain().getOrElse { exception ->

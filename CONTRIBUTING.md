@@ -40,16 +40,19 @@ from official sources and say where they came from in the pull request.
 | `codeql.yml`            | Analyze (java-kotlin)   | CodeQL `security-extended` queries; required to merge                   |
 | `dependency-review.yml` | Dependency review       | Fails on new dependencies with known moderate or worse vulnerabilities, or GPL/AGPL licences; required to merge |
 
-Do not rename these three jobs: branch protection refers to them by name.
+Do not rename these three jobs: branch protection and `dependabot-auto-merge.yml` refer to them
+by name.
 
 ## Dependencies
 
-Explain any new dependency in the pull request. Gradle verifies dependency checksums; see
-[docs/dependency-verification.md](docs/dependency-verification.md) for how to update them.
-Dependabot proposes Gradle and GitHub Actions updates weekly, after a 7-day cooldown. Some
-versions are held on purpose (kotlinx-coroutines is strictly 1.8.1 because of the Tangem SDK);
-the reasons are in [docs/development.md](docs/development.md#toolchain-and-pinned-versions).
-GitHub Actions are pinned to commit SHAs.
+Explain any new dependency in the pull request. Gradle pins checksums only for the Tangem SDK
+(from JitPack); see [docs/dependency-verification.md](docs/dependency-verification.md). Dependabot
+proposes Gradle and GitHub Actions updates weekly, after a 7-day cooldown, and patch and minor
+updates merge automatically once the required checks pass. What waits for a human, and which
+versions are held on purpose (kotlinx-coroutines is strictly 1.8.1 because of the Tangem SDK):
+[AGENTS.md, section 5](AGENTS.md#5-dependency-maintenance) and
+[docs/development.md](docs/development.md#toolchain-and-pinned-versions). GitHub Actions are
+pinned to commit SHAs.
 
 ## Commits and pull requests
 
@@ -69,25 +72,11 @@ described in [SECURITY.md](SECURITY.md). By taking part you agree to follow the
 
 ## Releases (maintainer)
 
-`release.yml` runs on a pushed `vX.Y.Z` tag and enforces the steps below.
-
-1. In one pull request, set `VERSION_NAME` to `X.Y.Z` and raise `VERSION_CODE` by one in
-   `gradle.properties`, and move the `Unreleased` section of `CHANGELOG.md` to
-   `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. The workflow takes the
-   release notes from that section and fails if it is missing or empty.
-2. Merge the pull request into `main`.
-3. Tag the merge commit on `main` and push the tag:
-   `git tag -s vX.Y.Z <commit> && git push origin vX.Y.Z`. The workflow fails if the tag is not
-   `v` plus `VERSION_NAME` or the commit is not on `main`. A version with a `-` (for example
-   `2.1.0-rc.1`) is published as a pre-release.
-4. The `Verify, test, SBOM` job runs the unit tests and builds the SBOM. Then approve the
-   deployment to the `release` environment; only that job sees the keystore.
-5. In the run summary, check the signing certificate: SHA-256
-   `847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065`, DN
-   `CN=Worker, OU=996, O=Company, L=Tokyo, ST=Japan, C=JP`. Setting the repository variable
-   `RELEASE_CERT_SHA256` to that value makes the workflow enforce it.
-6. Check the release page (APK, `sbom.cdx.json`, `SHA256SUMS.txt`) and verify the APK as in
-   [docs/verifying-releases.md](docs/verifying-releases.md).
+Releases are cut by hand, when the maintainer decides: a pull request with the version bump and
+the CHANGELOG section, then an annotated tag `vX.Y.Z` on `main`, which starts `release.yml`. The
+procedure, including the device test and what to do when a run fails, is in
+[AGENTS.md, section 6](AGENTS.md#6-releases), the only copy; change it there. Downloads are
+verified as in [docs/verifying-releases.md](docs/verifying-releases.md).
 
 ## AI agents
 

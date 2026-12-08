@@ -19,7 +19,9 @@ exactly what you ran and what you did not verify.
   `local.properties`, seed phrases, private keys, card access codes, or logs from a real card.
 - **Do not lift pinned versions on your own.** kotlinx-coroutines is strictly 1.8.1 because
   Tangem SDK 3.9.2 calls an API removed in 1.9.0; the reasons are in `app/build.gradle.kts` and
-  `gradle/libs.versions.toml`.
+  `gradle/libs.versions.toml`. The full list of held versions is in section 5.
+- **Never release on your own.** Do not create, push, move or delete a tag, approve the `release`
+  environment, or edit a GitHub release unless the maintainer asks for that exact step (section 6).
 - **Commits:** Conventional Commits (`fix:`, `feat:`, `docs:`, `test:`, `build:`, `ci:`,
   `chore:`, `refactor:`), one logical change each. No `git commit` or `git push` unless asked.
   Never add `Co-Authored-By` lines or "Generated with" footers.
@@ -43,9 +45,11 @@ Report exit codes and test counts, not adjectives. That command is the required 
 - A change to the transfer flow or its checks: `docs/development.md`, and `SECURITY.md` if it
   changes what the app protects against.
 - A change to the signing path: `docs/signing-design.md`.
-- A change to `release.yml`: `docs/verifying-releases.md` and the release steps in
-  `CONTRIBUTING.md`.
-- Dependency changes: the verification metadata, as `docs/dependency-verification.md` describes.
+- A change to `release.yml`: `docs/verifying-releases.md` and the release procedure in section 6.
+- A Tangem SDK upgrade, or a dependency from a repository other than Google Maven or Maven
+  Central: the verification metadata, as `docs/dependency-verification.md` describes.
+- A change to what Dependabot proposes or auto-merges: `.github/dependabot.yml`,
+  `.github/workflows/dependabot-auto-merge.yml` and section 5, together.
 
 ## 4. Where things are
 
@@ -59,4 +63,138 @@ Report exit codes and test counts, not adjectives. That command is the required 
   code is as it is), `docs/verifying-releases.md`, `docs/security-self-review-2025-12.md`
   (historical).
 - `.github/workflows/`: `ci.yml`, `codeql.yml`, `dependency-review.yml`, `scorecard.yml`,
-  `release.yml`.
+  `release.yml`, `dependabot-auto-merge.yml`.
+
+## 5. Dependency maintenance
+
+Dependencies are kept current by Dependabot without manual work; only the items below need a
+human.
+
+- **Schedule:** weekly, for Gradle and GitHub Actions, after a 7-day cooldown (security updates
+  are not delayed). Patch and minor updates arrive grouped (`gradle-minor-patch`,
+  `github-actions`); each major update gets its own PR.
+- **Auto-merged:** patch and minor updates of Gradle dependencies and of GitHub Actions.
+  `dependabot-auto-merge.yml` approves the PR and enables auto-merge (squash); GitHub merges it
+  after `Test, lint, assemble`, `Analyze (java-kotlin)` and `Dependency review` pass. The workflow
+  refuses if those three checks are not required on `main`, and turns auto-merge off when anyone
+  other than Dependabot pushes to the PR.
+- **Waits for a human** (the workflow leaves a comment): every major update, and any update of the
+  Android Gradle Plugin, Kotlin (and kotlinx-coroutines), the Gradle wrapper, the Tangem SDK or
+  web3j. The maintainer reads the release notes, checks that CI passed, and merges by hand. An
+  update of web3j, or one that changes the signing path, needs the evidence in section 1.
+- **Not proposed at all** (`ignore` in `.github/dependabot.yml`), because kotlinx-coroutines is
+  strictly 1.8.1 for Tangem SDK 3.9.2 or because of minSdk 26:
+
+  | Dependency                         | Held below | Reason                                             |
+  | ---------------------------------- | ---------- | -------------------------------------------------- |
+  | Tangem SDK                         | all        | upgraded by hand only                              |
+  | kotlinx-coroutines                 | 1.9.0      | 1.9.0 removed `FlowKt.asFlow(BroadcastChannel)`    |
+  | Compose BOM                        | 2025.12.00 | Compose 1.10 requires coroutines 1.9.0             |
+  | `androidx.lifecycle`               | 2.10.0     | requires coroutines 1.9.0                          |
+  | `androidx.activity`                | 1.12.0     | requires coroutines 1.9.0                          |
+  | `androidx.core`                    | 1.18.0     | requires coroutines 1.9.0                          |
+  | web3j                              | 5.0.3      | Jackson 3, which needs Android SDK 34+             |
+
+  Revisit this list, the strict coroutines version and `app/build.gradle.kts` whenever the Tangem
+  SDK is upgraded. Do not remove an entry without that upgrade.
+- **Tangem SDK upgrade:** the only manual dependency update. Follow "Upgrading the Tangem SDK" in
+  `docs/dependency-verification.md`; it touches the signing path (section 1) and needs the device
+  test checklist with a real card, done by the maintainer.
+- **Dependency verification** pins only the Tangem SDK; everything else is trusted
+  (`docs/dependency-verification.md`). Never add a repository without a content filter.
+- **Repository settings this relies on** (the maintainer's, not yours to change): "Allow
+  auto-merge"; Actions "Allow GitHub Actions to create and approve pull requests"; branch
+  protection on `main` requiring one approval and the three status checks above.
+- If you push a commit to a Dependabot PR yourself, the workflow turns auto-merge off and the PR
+  needs a human review.
+
+## 6. Releases
+
+A release is the maintainer's decision, made when `main` holds user-visible changes worth
+shipping. An agent may prepare the release PR when asked; it never tags, pushes a tag or approves
+the `release` environment unless the maintainer explicitly tells it to do that step.
+`.github/workflows/release.yml` runs on a pushed `v*.*.*` tag and enforces the checks named below.
+
+### Before
+
+1. `main` is green: the last `CI` and `CodeQL` runs on `main` passed. The `release` environment
+   exists with the maintainer as required reviewer and holds the four signing secrets named in
+   the header of `release.yml`.
+2. If the release changes the Android target (compileSdk, targetSdk, minSdk), the Tangem SDK,
+   Material or AppCompat, the signing path, or the UI: the maintainer has run
+   `docs/device-test-checklist.md` on a real phone with a card. An agent cannot do this. Ask the
+   maintainer to confirm it was done for this commit; do not continue without that answer.
+3. Choose the version (SemVer, from the user's point of view):
+   - MAJOR: users cannot update in place or lose something: a new package name or application
+     ID, a new signing key, a removed chain or token, a higher minSdk.
+   - MINOR: new chains, tokens or features, compatible behaviour changes.
+   - PATCH: fixes, dependency updates and other changes with no new behaviour.
+
+### Release PR
+
+4. On a branch, in one PR:
+   - `gradle.properties`: `VERSION_NAME=X.Y.Z` and `VERSION_CODE` raised by one. `VERSION_CODE`
+     must strictly increase (Android refuses to install a lower one over a higher one); the
+     workflow does not check it.
+   - `CHANGELOG.md`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, add an empty
+     `## [Unreleased]` above it, and update the links at the bottom:
+     `[Unreleased]: .../compare/vX.Y.Z...HEAD` and `[X.Y.Z]: .../compare/vPREVIOUS...vX.Y.Z`.
+     The workflow uses the text under `## [X.Y.Z]` as the release notes and fails if it is
+     missing or empty.
+5. Merge the PR into `main` like any other change (required checks, one approval).
+
+### Tag
+
+6. The maintainer (or an agent, only when told to) tags the commit that the release PR created on
+   `main` with an annotated tag and pushes it:
+
+   ```sh
+   git fetch origin && git tag -a vX.Y.Z -m "vX.Y.Z" <merge-commit> && git push origin vX.Y.Z
+   ```
+
+   A version with a `-` (for example `2.1.0-rc.1`) is published as a pre-release.
+
+### What the workflow does
+
+7. Job `Verify, test, SBOM` (no secrets): fails unless `gradle.properties` has exactly one
+   `VERSION_NAME`, the tag is `v` plus that value, the tagged commit is on `main`, and
+   `CHANGELOG.md` has a non-empty `## [X.Y.Z]` section; then runs the unit tests and builds the
+   CycloneDX SBOM.
+8. Job `Build signed APK` waits for approval of the `release` environment; the maintainer
+   approves it in the run ("Review deployments"). Only this job sees the keystore. It builds the
+   release APK and fails unless `apksigner` finds exactly one signer that is not the debug
+   certificate, and, if the variable `RELEASE_CERT_SHA256` is set, that it matches. It writes
+   `SHA256SUMS.txt` for the APK and the SBOM.
+9. Job `Publish release`: checks `SHA256SUMS.txt`, attests build provenance for the three files,
+   and creates the GitHub release `vX.Y.Z` with the CHANGELOG section as notes.
+
+### After
+
+10. In the run summary, the signing certificate SHA-256 must be
+    `847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065` (DN
+    `CN=Worker, OU=996, O=Company, L=Tokyo, ST=Japan, C=JP`). Setting the repository variable
+    `RELEASE_CERT_SHA256` to that value makes the workflow enforce it.
+11. The release has exactly `tangem-unichain-helper-vX.Y.Z.apk`, `sbom.cdx.json` and
+    `SHA256SUMS.txt`. Download them and check:
+
+    ```sh
+    sha256sum -c SHA256SUMS.txt
+    gh attestation verify tangem-unichain-helper-vX.Y.Z.apk --repo Blackmesa-Canteen/TangemUnichainHelper
+    ```
+
+    The full check, including `apksigner`, is in `docs/verifying-releases.md`.
+
+### If the run fails
+
+- Never move, delete or re-push a tag that was pushed, and never upload or replace release files
+  by hand.
+- `Verify, test, SBOM` failed (wrong version, commit not on `main`, missing CHANGELOG section,
+  test failure): nothing was built or published. Fix it on `main` through a PR and release a new
+  patch version with a new tag. A purely transient failure (network, runner) can be re-run.
+- `Build signed APK` failed: nothing was published. A transient failure or a missing secret can
+  be fixed and the failed jobs re-run (approval is asked again). A wrong or debug certificate:
+  stop and tell the maintainer; do not publish.
+- `Publish release` failed before the release existed: re-run the failed jobs. If the release
+  was created, do not re-run; check its files as in steps 10 and 11.
+- A published release that turns out to be wrong stays as it is: fix forward with a new patch
+  version and say in its CHANGELOG entry what was wrong.

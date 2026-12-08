@@ -23,6 +23,8 @@ data class UiState(
     val transferParams: TransferParams? = null,
     /** Detailed result of the last successful transaction. */
     val lastTransactionResult: TransactionResult? = null,
+    /** The card signing check, from the shown message to its verified signature. */
+    val signingCheck: SigningCheckState? = null,
     val error: String? = null
 ) {
     /** Get balance for a specific token. Returns ZERO if not loaded. */
@@ -67,6 +69,21 @@ data class TransferParams(
 
     /** True only on the chain these params were prepared on. */
     fun isValidOn(currentChain: Chain): Boolean = currentChain.chainId == chain.chainId
+}
+
+/**
+ * The card signing check (see core/SigningCheck.kt): the message is shown before the card is
+ * tapped; [signatureHex] is set only after the signature recovered the card's address.
+ */
+data class SigningCheckState(
+    /** The card address the message was built for. */
+    val address: String,
+    /** The exact message the card signs, built by SigningCheck.buildMessage. */
+    val message: String,
+    /** The verified 65-byte signature r || s || v (v = 27 or 28) as 0x-hex. */
+    val signatureHex: String? = null
+) {
+    val passed: Boolean get() = signatureHex != null
 }
 
 /**

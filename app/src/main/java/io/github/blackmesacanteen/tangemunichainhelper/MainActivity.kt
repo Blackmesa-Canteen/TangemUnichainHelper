@@ -143,6 +143,15 @@ fun MainScreen(viewModel: MainViewModel) {
                         }
                     )
                 }
+
+                // Card signing check: no funds, no network, nothing sent
+                SigningCheckSection(
+                    signingCheck = uiState.signingCheck,
+                    isLoading = uiState.isLoading,
+                    onStart = { viewModel.startSigningCheck() },
+                    onSign = { viewModel.checkCardSigning() },
+                    onDismiss = { viewModel.dismissSigningCheck() }
+                )
             }
         }
     }

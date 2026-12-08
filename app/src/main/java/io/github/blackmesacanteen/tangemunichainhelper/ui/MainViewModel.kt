@@ -6,6 +6,7 @@ import io.github.blackmesacanteen.tangemunichainhelper.core.AddressUtils
 import io.github.blackmesacanteen.tangemunichainhelper.core.CardInfo
 import io.github.blackmesacanteen.tangemunichainhelper.core.Chain
 import io.github.blackmesacanteen.tangemunichainhelper.core.ChainRegistry
+import io.github.blackmesacanteen.tangemunichainhelper.core.SigningCheck
 import io.github.blackmesacanteen.tangemunichainhelper.core.TangemManager
 import io.github.blackmesacanteen.tangemunichainhelper.core.Token
 import io.github.blackmesacanteen.tangemunichainhelper.core.TransactionSigner
@@ -22,6 +23,7 @@ import timber.log.Timber
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
+import java.time.Instant
 
 class MainViewModel : ViewModel() {
 
@@ -52,6 +54,7 @@ class MainViewModel : ViewModel() {
                             it.copy(
                                 isLoading = false,
                                 cardInfo = cardInfo,
+                                signingCheck = null,
                                 error = null
                             )
                         }
@@ -664,6 +667,94 @@ class MainViewModel : ViewModel() {
 
     fun cancelTransfer() {
         _uiState.update { it.copy(transferParams = null) }
+    }
+
+    /**
+     * Card signing check, step 1: build the fixed test message for the scanned card so it can be
+     * shown in full before the card is tapped. Nothing is signed here.
+     */
+    fun startSigningCheck() {
+        val cardInfo = currentCardInfo ?: return
+        if (_uiState.value.isLoading) return
+        val message = SigningCheck.buildMessage(cardInfo.walletAddress, Instant.now())
+        _uiState.update {
+            it.copy(signingCheck = SigningCheckState(address = cardInfo.walletAddress, message = message))
+        }
+    }
+
+    /**
+     * Card signing check, step 2: the card signs the EIP-191 hash of the shown message, and the
+     * signature is verified on the phone. No RPC call, nothing is broadcast, no funds needed.
+     * Separate from the transfer flow; it only shares isLoading and error, so the UI locks the
+     * same way, and it does not start while anything else is loading.
+     */
+    fun checkCardSigning() {
+        val cardInfo = currentCardInfo
+        val check = _uiState.value.signingCheck
+        if (cardInfo == null || check == null || check.passed || _uiState.value.isLoading) return
+
+        fun fail(message: String) {
+            _uiState.update { it.copy(isLoading = false, error = "Card signing check failed: $message") }
+        }
+
+        if (!check.address.equals(cardInfo.walletAddress, ignoreCase = true)) {
+            _uiState.update { it.copy(signingCheck = null) }
+            fail("the message was built for another card address. Start the check again.")
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, error = null) }
+
+        viewModelScope.launch {
+            try {
+                val hash = SigningCheck.messageHash(check.message)
+
+                // Same call as executeTransfer: master public key plus derivation path
+                val signature = tangemManager?.signTransactionHash(
+                    cardId = cardInfo.cardId,
+                    walletPublicKey = Numeric.hexStringToByteArray(cardInfo.masterPublicKey),
+                    transactionHash = hash,
+                    derivationPath = cardInfo.derivationPath
+                )?.getOrElse { error ->
+                    fail(error.message ?: "the card did not sign")
+                    return@launch
+                } ?: run {
+                    fail("Tangem manager not initialized")
+                    return@launch
+                }
+
+                // Throws unless the signature recovers the card's derived public key
+                val (resolvedSignature, recoveryId) = TransactionSigner.resolveSignature(
+                    txHash = hash,
+                    signature = signature,
+                    expectedPublicKey = Numeric.hexStringToByteArray(cardInfo.derivedPublicKey)
+                )
+                val personalSignature = SigningCheck.toPersonalSignature(resolvedSignature, recoveryId)
+
+                // Independent second check: the address recovered from message + signature
+                val recoveredAddress = SigningCheck.recoverAddress(check.message, personalSignature)
+                if (!recoveredAddress.equals(cardInfo.walletAddress, ignoreCase = true)) {
+                    fail("the signature recovers address $recoveredAddress, but the card's address is ${cardInfo.walletAddress}.")
+                    return@launch
+                }
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        signingCheck = check.copy(signatureHex = Numeric.toHexString(personalSignature)),
+                        error = null
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Card signing check failed")
+                fail(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dismissSigningCheck() {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(signingCheck = null) }
     }
 
     /**

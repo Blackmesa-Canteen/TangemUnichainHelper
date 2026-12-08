@@ -42,11 +42,13 @@ recover the card's own public key is not sent.
 
 **The card cannot check what it signs.** A Tangem card has no screen. It signs any 32-byte hash
 the app gives it, and the hash does not show the recipient or the amount. The confirmation screen
-in the app is the only place you see what will be signed. So the app, and the phone it runs on,
-are what you trust. A tampered APK or a compromised phone (malware with accessibility or root
-access, for example) can show you one transfer and have the card sign another. Install only a
-release you have verified ([docs/verifying-releases.md](docs/verifying-releases.md)), and use a
-phone you trust.
+in the app is the only place you see what will be signed. Besides transfers, the app can have the
+card sign one other thing: the fixed signing-check message (an EIP-191 personal message with the
+card's address and the time), which cannot be a transaction; it offers no free-text message
+signing. So the app, and the phone it runs on, are what you trust. A tampered APK or a
+compromised phone (malware with accessibility or root access, for example) can show you one
+transfer and have the card sign another. Install only a release you have verified
+([docs/verifying-releases.md](docs/verifying-releases.md)), and use a phone you trust.
 
 **What a malicious or broken RPC endpoint can and cannot do.** The endpoints are fixed in the app
 (`core/Chain.kt`) and use HTTPS with Android's normal certificate checks, without pinning. An

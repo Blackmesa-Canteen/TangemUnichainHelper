@@ -69,10 +69,11 @@ tests mirror that path under `app/src/test/`.
 | `core/Web3Manager.kt`             | JSON-RPC through web3j: chain check, balances, nonce, gas, transaction building, signing hash, broadcast |
 | `core/TangemManager.kt`           | Tangem SDK: scan, derived key and address, sign a hash                                     |
 | `core/TransactionSigner.kt`       | Recovery ID, SDK padding repair, key decompression, RLP encoding of the signed transaction |
-| `ui/MainViewModel.kt`             | State and the scan, balance, prepare and sign-and-send steps                               |
+| `core/SigningCheck.kt`            | Signing check: fixed test message, EIP-191 hash, 65-byte signature, address recovery        |
+| `ui/MainViewModel.kt`             | State and the scan, balance, prepare, sign-and-send and signing check steps                |
 | `ui/TransferChecks.kt`            | Pure pre-sign checks: funds, gas limit choice, nonce change                                |
-| `ui/UiModels.kt`                  | `UiState`, `TransferParams`, `ErrorInfo`, `TransactionResult`                              |
-| `ui/components/`                  | Compose UI: card and network selector, transfer form and confirmation, error and result cards |
+| `ui/UiModels.kt`                  | `UiState`, `TransferParams`, `SigningCheckState`, `ErrorInfo`, `TransactionResult`         |
+| `ui/components/`                  | Compose UI: card and network selector, transfer form and confirmation, signing check, error and result cards |
 
 ## What happens during a transfer
 
@@ -135,6 +136,25 @@ matches. `resolveSignature` first tries the signature unchanged. Only if that fa
 card's key itself is usable, it rebuilds the candidates that bug could have produced and accepts
 one only if it recovers the card's public key. It can be deleted once the SDK pads correctly.
 
+## The signing check
+
+A test of the card that needs no funds and sends nothing (`core/SigningCheck.kt`; why it signs a
+message and not a transaction is in [signing-design.md](signing-design.md#the-signing-check-signs-an-eip-191-message-not-a-transaction)):
+
+1. `MainViewModel.startSigningCheck` builds the message: a fixed first line, the card's address
+   and the current UTC time. It is shown in full before the card is tapped and cannot be edited.
+2. `MainViewModel.checkCardSigning` computes the EIP-191 hash and calls
+   `TangemManager.signTransactionHash` exactly as step 6 of a transfer does.
+3. `TransactionSigner.resolveSignature` finds the recovery ID (and repairs the SDK padding bug),
+   so the signature is known to come from the card's derived key.
+4. The 65-byte signature `r || s || v` (`v = 27 + recoveryId`) is assembled, the address is
+   recovered from the message and signature, and it must equal the scanned address.
+
+There is no RPC call. The check shares `isLoading` and `error` with the transfer flow, so the
+network selector and the transfer buttons are disabled while it runs, and it does not start while
+anything else is loading. Failures go to the error card; on success the message and the signature
+are shown with copy buttons.
+
 ## Adding a chain
 
 1. In `core/Chain.kt`, add a `data object` (or use `Chain.Custom`) with the chain ID, names,
@@ -170,6 +190,7 @@ explorer, and test with a small amount.
 | `TransactionSignerTest`           | RLP encoding, `v` per chain ID, key decompression, input checks                   |
 | `TransactionSignerRecoveryTest`   | Recovery ID for 33, 64 and 65-byte keys; a signed transaction decodes to the card's address; bad keys throw instead of guessing |
 | `TransactionSignerResolveTest`    | The SDK padding repair, including real 31 and 30-byte `s` cases; signatures from another key still fail |
+| `SigningCheckTest`                | Signing check message, EIP-191 hash and 65-byte signature against web3j; wrong message or address fails |
 | `RpcEndpointSelectorTest`         | Endpoint order, fallback on failure, chain ID mismatch as a hard error            |
 | `TransferChecksTest`              | Funds check, gas limit choice, nonce change                                       |
 | `TransferParamsTest`              | Chain binding of a prepared transfer, displayed symbol                            |
@@ -177,7 +198,8 @@ explorer, and test with a small amount.
 | `AddressUtilsTest`, `ChainTest`, `TokenContractRegistryTest`, `ErrorInfoTest`, `TransactionResultTest` | Validation, registries, error mapping, result display |
 
 Changes to signing, NFC or the Tangem SDK also need a manual test with a card: scan, check the
-address against the Tangem app, and send a small amount on Sepolia or Unichain.
+address against the Tangem app, run the signing check, and send a small amount on Sepolia or
+Unichain. Without funds, the signing check is the minimum.
 
 ## Logging
 

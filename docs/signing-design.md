@@ -95,6 +95,32 @@ recovers the card's public key, which proves it is the signature the card made.
 `TransactionSignerResolveTest` covers real 31 and 30-byte cases and checks that signatures from
 another key still fail. Remove this only after a Tangem SDK upgrade that pads correctly.
 
+## The signing check signs an EIP-191 message, not a transaction
+
+The signing check (`core/SigningCheck.kt`, `MainViewModel.checkCardSigning`) exercises the card
+path without funds: the NFC session, the SDK dialog, the 64-byte signature, the recovery ID search
+and the SDK padding repair. It calls `TangemManager.signTransactionHash` with the same card ID,
+master public key and derivation path as a transfer, and `TransactionSigner.resolveSignature`
+unchanged; it then recovers the address from the message and signature and compares it with the
+scanned address.
+
+It does not sign an unsent transaction instead. A signed transaction is valid until its nonce is
+used, even if the app never broadcasts it: anyone who later gets the bytes (a log, the clipboard,
+a screenshot) could broadcast it once the account holds funds.
+
+The card signs `keccak256("\x19Ethereum Signed Message:\n" + byte length + message)` (EIP-191
+version `0x45`, what `personal_sign` uses). That pre-image starts with `0x19 0x45`. A legacy
+transaction's signing pre-image is an RLP list and starts with a byte of `0xc0` or above; a typed
+(EIP-2718) transaction's is a type byte below `0x80` followed by an RLP list, so its second byte is
+`0xc0` or above. The signed hash therefore cannot be the hash of any transaction.
+
+The message is built by the app: a fixed first line saying it is a signing test that authorises
+nothing, the card's address and the UTC time. Free-text signing is deliberately not offered: a
+`personal_sign` signature over arbitrary text can log in to or authorise things on other services.
+The hash has no chain ID, so the 65-byte result uses `v = 27 + recoveryId`, the `personal_sign`
+convention. `SigningCheckTest` checks the hash and the signature against web3j's own EIP-191 code
+(`Sign.getEthereumMessageHash`, `Sign.signPrefixedMessage`).
+
 ## Checks before signing
 
 Later fixes added checks around the signing step, each for a failure that could sign or send the

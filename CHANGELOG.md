@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Card signing check: after a scan, the card signs a fixed EIP-191 test message (not a
+  transaction) and the app verifies the signature on the phone, so a card can be tested with the
+  app without funds or a network connection. Nothing is sent. The message and the 65-byte
+  signature can be copied for an external "verify signed message" tool.
 - Each release ships `SHA256SUMS.txt`, a CycloneDX SBOM (`sbom.cdx.json`) and a GitHub build
   provenance attestation for the APK, the SBOM and the checksum file.
 - Gradle dependency verification: `gradle/verification-metadata.xml` pins the SHA-256 of every

@@ -14,10 +14,10 @@ there.
 
 Not affiliated with Tangem or Uniswap Labs.
 
-> **Known limitation:** the app is built on Tangem SDK 3.9.2 (2024). Every card scan shows the
-> SDK's "Online attestation failed" warning, because the servers that version asks no longer
-> exist; scanning and signing work after you continue. Upgrading the SDK is the next item on the
-> [roadmap](docs/roadmap.md).
+> **Known limitation:** the app is built on Tangem SDK 3.9.2 (2024). That version's online card
+> check can no longer run because `verify.tangem.com` is gone, so the app cannot confirm that a
+> card was made by Tangem. Check a second-hand or already set-up card in the official Tangem app
+> first. Upgrading the SDK is the next item on the [roadmap](docs/roadmap.md).
 
 <p align="center">
   <img src="assets/app-screenshot.jpg" alt="The app on Unichain: card address, ETH, USDC and USDT balances, and the transfer form" width="300">

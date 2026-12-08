@@ -56,9 +56,10 @@ as a new app next to 1.x. Uninstall the old one; the app stores no data.
 
 Send a small amount first. Transactions cannot be reversed.
 
-To check that the card signs with this app, without funds or a network connection: after the
-scan, tap **Check Card Signing**, read the test message, tap **Sign with Card** and hold the card
-to the phone. The card signs that fixed message, which is not a transaction; the app verifies the
+To check that the card signs with this app, without funds or a network connection (optional,
+and it does not gate transfers): after the scan, tap **Check card signing** under the address in
+the Tangem Card section, read the test message, tap **Sign with Card** and hold the card to the
+phone. The card signs that fixed message, which is not a transaction; the app verifies the
 signature and sends nothing. The message and signature can be copied and checked with any
 "verify signed message" tool.
 

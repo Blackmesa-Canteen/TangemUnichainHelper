@@ -54,10 +54,15 @@ data class TransferParams(
     val token: Token,
     val gasPrice: BigInteger,
     val gasLimit: BigInteger,
-    val nonce: BigInteger
+    val nonce: BigInteger,
+    /** The chain nonce, gas and balances were read from. The transfer is only valid there. */
+    val chain: Chain
 ) {
     /** For backward compatibility. */
     val isUsdc: Boolean get() = token.symbol == "USDC"
+
+    /** True only on the chain these params were prepared on. */
+    fun isValidOn(currentChain: Chain): Boolean = currentChain.chainId == chain.chainId
 }
 
 /**

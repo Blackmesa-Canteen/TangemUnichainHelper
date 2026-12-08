@@ -1,0 +1,44 @@
+package com.example.tangemunichainhelper.ui
+
+import com.example.tangemunichainhelper.core.Chain
+import com.example.tangemunichainhelper.core.Token
+import com.example.tangemunichainhelper.core.TokenRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.math.BigDecimal
+import java.math.BigInteger
+
+class TransferParamsTest {
+
+    private fun params(token: Token, chain: Chain) = TransferParams(
+        recipientAddress = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e",
+        amount = BigDecimal("1.5"),
+        token = token,
+        gasPrice = BigInteger.valueOf(1_000_000),
+        gasLimit = BigInteger.valueOf(65_000),
+        nonce = BigInteger.ONE,
+        chain = chain
+    )
+
+    @Test
+    fun `transfer params remember the chain they were prepared on`() {
+        val onUnichain = params(TokenRegistry.USDC, Chain.Unichain)
+        val onSepolia = params(TokenRegistry.USDC, Chain.Sepolia)
+
+        assertEquals(Chain.Unichain.chainId, onUnichain.chain.chainId)
+        // Same inputs on different chains are different transfers
+        assertNotEquals(onUnichain, onSepolia)
+    }
+
+    @Test
+    fun `params prepared on one chain are not valid after switching to another`() {
+        val onUnichain = params(TokenRegistry.Native, Chain.Unichain)
+
+        assertTrue(onUnichain.isValidOn(Chain.Unichain))
+        assertFalse(onUnichain.isValidOn(Chain.Sepolia))
+        assertFalse(params(TokenRegistry.USDT, Chain.Sepolia).isValidOn(Chain.Unichain))
+    }
+}

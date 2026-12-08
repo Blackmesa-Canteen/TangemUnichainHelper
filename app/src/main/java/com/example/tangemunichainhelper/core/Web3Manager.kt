@@ -19,9 +19,11 @@ import org.web3j.protocol.http.HttpService
 import org.web3j.utils.Convert
 import org.web3j.utils.Numeric
 import timber.log.Timber
+import java.io.IOException
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Manages all Web3/blockchain interactions for a specific chain.
@@ -36,8 +38,13 @@ import java.math.RoundingMode
  */
 class Web3Manager(initialChain: Chain = ChainRegistry.default) {
 
+    private val lock = Any()
+    private val clients = ConcurrentHashMap<String, Web3j>()
+
+    @Volatile
     private var _chain: Chain = initialChain
-    private var web3j: Web3j = createWeb3jInstance(_chain)
+    @Volatile
+    private var web3j: Web3j = clientFor(_chain.primaryRpcUrl)
 
     /** Current chain this manager is connected to */
     val currentChain: Chain get() = _chain
@@ -49,15 +56,58 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
      * @param newChain The chain to switch to
      */
     fun switchChain(newChain: Chain) {
-        if (newChain.chainId != _chain.chainId) {
-            Timber.d("Switching from ${_chain.shortName} to ${newChain.shortName}")
-            _chain = newChain
-            web3j = createWeb3jInstance(newChain)
+        synchronized(lock) {
+            if (newChain.chainId != _chain.chainId) {
+                Timber.d("Switching from ${_chain.shortName} to ${newChain.shortName}")
+                _chain = newChain
+                web3j = clientFor(newChain.primaryRpcUrl)
+            }
         }
     }
 
-    private fun createWeb3jInstance(chain: Chain): Web3j {
-        return Web3j.build(HttpService(chain.primaryRpcUrl))
+    private fun clientFor(rpcUrl: String): Web3j =
+        clients.getOrPut(rpcUrl) { Web3j.build(HttpService(rpcUrl)) }
+
+    // =========================================================================
+    // CHAIN VERIFICATION / RPC FALLBACK
+    // =========================================================================
+
+    /**
+     * Verify that an RPC endpoint really serves [currentChain] (`eth_chainId`) and bind all
+     * subsequent reads (balances, nonce, gas price, gas estimates) to that endpoint.
+     *
+     * Endpoints are tried in [Chain.rpcUrls] order; an unreachable endpoint falls through to
+     * the next one, a chain-ID mismatch is a hard failure ([ChainIdMismatchException]).
+     * See [RpcEndpointSelector] for the exact rules.
+     *
+     * Must succeed before a transaction is prepared or signed.
+     *
+     * @return the verified RPC URL
+     */
+    suspend fun verifyChain(): Result<String> = withContext(Dispatchers.IO) {
+        val chain = _chain
+        try {
+            val rpcUrl = RpcEndpointSelector.selectVerifiedEndpoint(chain) { url -> fetchChainId(url) }
+            synchronized(lock) {
+                check(_chain.chainId == chain.chainId) {
+                    "Network changed from ${chain.name} to ${_chain.name} during verification"
+                }
+                web3j = clientFor(rpcUrl)
+            }
+            Timber.d("Verified ${chain.name} (chain ID ${chain.chainId}) via $rpcUrl")
+            Result.success(rpcUrl)
+        } catch (e: Exception) {
+            Timber.e(e, "Chain verification failed for ${chain.name}")
+            Result.failure(e)
+        }
+    }
+
+    private fun fetchChainId(rpcUrl: String): BigInteger {
+        val response = clientFor(rpcUrl).ethChainId().send()
+        if (response.hasError()) {
+            throw IOException("eth_chainId error: ${response.error.message}")
+        }
+        return response.chainId ?: throw IOException("eth_chainId returned no result")
     }
 
     // =========================================================================

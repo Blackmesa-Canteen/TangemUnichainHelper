@@ -238,4 +238,19 @@ class ErrorInfoTest {
         // "card" comes first in the when clause, so should be CARD
         assertEquals(ErrorType.CARD, error.type)
     }
+
+    @Test
+    fun `chain ID mismatch keeps its explicit message`() {
+        val message = com.example.tangemunichainhelper.core.ChainIdMismatchException(
+            rpcUrl = "https://rpc.example/card",
+            expectedChainId = 130L,
+            actualChainId = java.math.BigInteger.ONE
+        ).message!!
+        val error = ErrorInfo.fromMessage(message)
+
+        assertEquals(ErrorType.NETWORK, error.type)
+        assertEquals("Wrong Network", error.title)
+        assertEquals(message, error.message)
+        assertFalse(error.isRetryable)
+    }
 }

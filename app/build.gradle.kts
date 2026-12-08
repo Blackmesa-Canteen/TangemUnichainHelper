@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.tangemunichainhelper"
+    namespace = "io.github.blackmesacanteen.tangemunichainhelper"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.tangemunichainhelper"
+        applicationId = "io.github.blackmesacanteen.tangemunichainhelper"
         minSdk = 26
         targetSdk = 37
 

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ERC-20 gas estimation**: a failed estimate now stops preparation with a clear error instead of silently using a default gas limit (the transfer would probably revert). Native transfers keep the 21000 default
 - **Gas edits**: edited gas values are checked against the balance (amount + fee, or fee for token transfers) before they are accepted
 - **Error messages**: the generic network error no longer names Unichain when another network is selected
+- **Tangem SDK signature padding**: works around a Tangem SDK 3.9.2 bug (`Secp256k1.normalize` copies n − s without left-padding) that made about 1 in 256 high-S card signatures fail with "Could not determine correct recovery ID"; such signatures are now repaired, and only accepted when they recover the card's public key
 
 ## [1.2.1] - 2025-12-19
 

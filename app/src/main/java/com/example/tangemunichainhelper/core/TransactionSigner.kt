@@ -217,6 +217,79 @@ object TransactionSigner {
     }
 
     /**
+     * [findRecoveryId] plus a workaround for a Tangem SDK padding bug.
+     *
+     * Why this exists: in Tangem SDK 3.9.2, `com.tangem.crypto.Secp256k1.normalize` (called from
+     * `SignCommand.processSignatures`, on by default via `Config.canonizeSecp256k1Signatures`)
+     * turns a high s into x = n - s with `System.arraycopy(x.toByteArray(), 0, signature, 32, len)`.
+     * It does not left-pad: when `x.toByteArray()` is shorter than 32 bytes (x < 2^247), the s
+     * field becomes x's bytes followed by leftover bytes of the original high s, and no recovery
+     * ID matches. This function can be deleted once the SDK pads correctly.
+     *
+     * Normal path: identical to [findRecoveryId]; returns the SAME signature array and its ID.
+     * Only if no recovery ID matches (and the expected key itself is usable) does it try to undo
+     * that exact corruption; a candidate is accepted only if it recovers [expectedPublicKey],
+     * which proves it is the correct signature. Otherwise the original exception is rethrown.
+     *
+     * @return the signature to encode (r || s, 64 bytes) and its recovery ID
+     */
+    fun resolveSignature(
+        txHash: ByteArray,
+        signature: ByteArray,
+        expectedPublicKey: ByteArray
+    ): Pair<ByteArray, Int> {
+        val original = try {
+            return signature to findRecoveryId(txHash, signature, expectedPublicKey)
+        } catch (e: IllegalStateException) {
+            e
+        }
+
+        // Key size / decompression failures are not signature problems: never repair those.
+        if (!isUsableExpectedKey(expectedPublicKey)) throw original
+
+        for (candidate in unpaddedLowSCandidates(signature)) {
+            try {
+                val recoveryId = findRecoveryId(txHash, candidate, expectedPublicKey)
+                Timber.w("Repaired unpadded s from Tangem SDK normalize (recovery ID $recoveryId)")
+                return candidate to recoveryId
+            } catch (e: IllegalStateException) {
+                // not this length
+            }
+        }
+        throw original
+    }
+
+    /**
+     * Signatures that the SDK padding bug could have turned into [signature]: for each length L,
+     * s = first L bytes of the s field, valid only if those bytes are exactly `s.toByteArray()`,
+     * s <= n/2, and the remaining bytes equal the tail of the original high s (n - s).
+     */
+    internal fun unpaddedLowSCandidates(signature: ByteArray): List<ByteArray> {
+        require(signature.size == 64) { "Signature must be 64 bytes" }
+        val n = Sign.CURVE_PARAMS.n
+        val halfN = n.shiftRight(1)
+        val r = signature.copyOfRange(0, 32)
+        val candidates = mutableListOf<ByteArray>()
+        for (len in 31 downTo 1) {
+            val x = BigInteger(1, signature.copyOfRange(32, 32 + len))
+            if (x.signum() == 0 || x > halfN) continue
+            if (x.toByteArray().size != len) continue
+            val originalHighS = Numeric.toBytesPadded(n.subtract(x), 32)
+            val tail = signature.copyOfRange(32 + len, 64)
+            if (!tail.contentEquals(originalHighS.copyOfRange(len, 32))) continue
+            candidates += r + Numeric.toBytesPadded(x, 32)
+        }
+        return candidates
+    }
+
+    /** True if [findRecoveryId] can use the key (same size rules; 33-byte keys must decompress). */
+    private fun isUsableExpectedKey(key: ByteArray): Boolean = when (key.size) {
+        64, 65 -> true
+        33 -> runCatching { decompressPublicKey(key) }.isSuccess
+        else -> false
+    }
+
+    /**
      * Decompresses a secp256k1 public key from 33 bytes (compressed) to 64 bytes (uncompressed).
      *
      * Compressed public keys have format: prefix (0x02 or 0x03) + 32-byte X coordinate

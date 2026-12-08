@@ -1,0 +1,186 @@
+# Development
+
+How the app is built and laid out, what happens during a transfer, and how to add a chain or a
+token. Rules for changes are in [CONTRIBUTING.md](../CONTRIBUTING.md); the reasons behind the
+signing code are in [signing-design.md](signing-design.md).
+
+## Build
+
+Requirements: JDK 21, and the Android SDK with platform 37 (Android Studio installs it). A phone
+with NFC and a Tangem card are needed only to test scanning and signing; emulators have no NFC.
+
+```sh
+git clone https://github.com/Blackmesa-Canteen/TangemUnichainHelper.git
+cd TangemUnichainHelper
+./gradlew test lint assembleDebug      # what CI runs
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+`./gradlew assembleRelease` signs with the keystore given by `KEYSTORE_PATH`,
+`KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` (environment variables or Gradle
+properties). Without all four it silently falls back to the debug key, which is why
+`release.yml` checks the certificate of the APK it builds. Never commit a keystore or its
+passwords.
+
+Dependency checksums are verified by Gradle: [dependency-verification.md](dependency-verification.md).
+
+## Toolchain and pinned versions
+
+| Item                       | Version            | Note                                                                    |
+| -------------------------- | ------------------ | ----------------------------------------------------------------------- |
+| Gradle (wrapper)           | 9.9.3              | `distributionSha256Sum` pinned in `gradle-wrapper.properties`            |
+| Android Gradle Plugin      | 9.5.3              | Built-in Kotlin; there is no `kotlin-android` plugin                     |
+| Kotlin                     | 2.5.0              | Also the Compose compiler plugin version                                 |
+| minSdk / compileSdk / targetSdk | 26 / 37 / 37  | targetSdk 37 and Material 1.14.0 have not been tested with a card yet    |
+| Java target                | 21                 | `compileOptions`; web3j 5 needs Java 21                                  |
+| Tangem SDK                 | 3.9.2              | From JitPack; the group `com.github.Tangem` is case-sensitive            |
+| web3j                      | 5.0.2              | Newest web3j on Jackson 2; later versions need Jackson 3 (Android SDK 34+) |
+| kotlinx-coroutines         | strictly 1.8.1     | See below                                                               |
+| Compose BOM                | 2025.11.01         | Newest BOM compatible with coroutines 1.8.1                              |
+| activity-compose / lifecycle | 1.11.0 / 2.9.4   | Newest releases compatible with coroutines 1.8.1                         |
+| Material Components        | 1.14.0             | Used only by the Tangem SDK's NFC dialog; the app UI is Compose          |
+
+All versions live in `gradle/libs.versions.toml`.
+
+**The coroutines pin.** Tangem SDK 3.9.2 (`CardSession`, used by every scan and sign) calls
+`kotlinx.coroutines.flow.FlowKt.asFlow(BroadcastChannel)`, which kotlinx-coroutines removed in
+1.9.0. With 1.9.0 or newer the app builds and its unit tests pass, but the first card tap throws
+`NoSuchMethodError`. The catalog therefore declares coroutines as `strictly 1.8.1`, and Gradle
+fails resolution when any dependency needs a newer version. This holds Compose below 1.10,
+Lifecycle below 2.10 and Activity below 1.12. Lift the pin only together with a Tangem SDK release
+that no longer references `BroadcastChannel`. The full reasoning is in the comments in
+`app/build.gradle.kts` and `gradle/libs.versions.toml`.
+
+## Layout
+
+Sources are under `app/src/main/java/io/github/blackmesacanteen/tangemunichainhelper/`; unit
+tests mirror that path under `app/src/test/`.
+
+| File                              | Role                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------ |
+| `TangemUnichainApp.kt`            | Application class; plants the Timber debug tree in debug builds only                       |
+| `MainActivity.kt`                 | Creates `TangemManager`, hosts the Compose screen                                          |
+| `core/Chain.kt`                   | `Chain` (Unichain, Sepolia, `Custom`) and `ChainRegistry`                                  |
+| `core/Token.kt`                   | `Token` (`Native`, `ERC20`), exact unit conversion, `TokenRegistry`                        |
+| `core/TokenContractRegistry.kt`   | Contract address per chain ID and token symbol                                             |
+| `core/AddressUtils.kt`            | Address format and EIP-55 checksum validation                                              |
+| `core/GasUtils.kt`                | 20% gas buffer, formatting, exact parsing of edited gas price (Gwei) and gas limit          |
+| `core/RpcEndpointSelector.kt`     | Pure rules for picking an RPC endpoint that reports the expected chain ID                  |
+| `core/Web3Manager.kt`             | JSON-RPC through web3j: chain check, balances, nonce, gas, transaction building, signing hash, broadcast |
+| `core/TangemManager.kt`           | Tangem SDK: scan, derived key and address, sign a hash                                     |
+| `core/TransactionSigner.kt`       | Recovery ID, SDK padding repair, key decompression, RLP encoding of the signed transaction |
+| `ui/MainViewModel.kt`             | State and the scan, balance, prepare and sign-and-send steps                               |
+| `ui/TransferChecks.kt`            | Pure pre-sign checks: funds, gas limit choice, nonce change                                |
+| `ui/UiModels.kt`                  | `UiState`, `TransferParams`, `ErrorInfo`, `TransactionResult`                              |
+| `ui/components/`                  | Compose UI: card and network selector, transfer form and confirmation, error and result cards |
+
+## What happens during a transfer
+
+**Scan** (`TangemManager.scanCard`). The SDK is initialised with `defaultDerivationPaths` set to
+`m/44'/60'/0'/0/0` for secp256k1, so the scan returns the derived key. The app takes the first
+secp256k1 wallet on the card, computes the address from the derived public key (decompressed if
+it is 33 bytes), and keeps the card ID, the wallet's master public key, the derived public key
+and the path. Balances are loaded after an `eth_chainId` check, and dropped if the user switched
+networks while they were loading.
+
+**Prepare** (`MainViewModel.prepareTransfer`), in this order; any failure stops with a message:
+
+1. The recipient must be a valid address (`0x`, 40 hex digits, EIP-55 checksum when the input
+   has mixed case) and not the card's own address.
+2. The amount must be a number above zero, and is converted to the smallest unit exactly:
+   more decimals than the token has (for example `1.2345678` USDC) is an error, not a rounding.
+3. `Web3Manager.verifyChain` asks each URL in `Chain.rpcUrls`, in order, for `eth_chainId`. An
+   unreachable endpoint falls through to the next; a different chain ID is a hard error and the
+   remaining URLs are not tried. Later reads use the endpoint that passed.
+4. Pending nonce, `eth_gasPrice`, and a gas estimate plus 20%. If the estimate fails, a native
+   transfer uses 21000; an ERC-20 transfer stops, because a failed estimate usually means the
+   transfer would revert.
+5. Funds check (`TransferChecks.insufficientFundsError`): amount plus fee within the native
+   balance, or, for a token, fee within the native balance and amount within the token balance.
+6. If the selected network changed during these steps, the result is discarded.
+
+The result is a `TransferParams` that records the chain it was prepared on. The confirmation
+shows the network and chain ID, the recipient, the amount and the gas. Edited gas values are
+parsed exactly (gas price in Gwei with at most 9 decimals, above zero; gas limit a whole number,
+at least 21000) and pass the same funds check before they replace the old ones. The network
+selector is disabled while a transfer is being prepared or signed, and switching networks
+clears a prepared transfer.
+
+**Sign and send** (`MainViewModel.executeTransfer`):
+
+1. `TransferParams.isValidOn` must match the current chain, else the transfer is dropped.
+2. `verifyChain` again.
+3. The pending nonce is read again; if it changed (another transaction was sent from the
+   account), the transfer is dropped and must be prepared again.
+4. The unsigned legacy transaction is built: `RawTransaction.createEtherTransaction` for the
+   native currency, or a call of `transfer(address,uint256)` on the token contract with value 0.
+5. The signing hash is `keccak256(rlp(nonce, gasPrice, gasLimit, to, value, data, chainId, 0, 0))`
+   (`TransactionEncoder.encode(rawTransaction, chainId)` and `Hash.sha3`).
+6. `TangemManager.signTransactionHash` sends that hash to the card with the wallet's master
+   public key and the derivation path. The card returns 64 bytes, `r || s`.
+7. `TransactionSigner.resolveSignature` finds the recovery ID that recovers the card's derived
+   public key, and repairs signatures damaged by the SDK padding bug (below). If no recovery ID
+   matches, nothing is sent.
+8. `TransactionSigner.encodeSignedTransaction` writes the RLP list with
+   `v = chainId * 2 + 35 + recoveryId`.
+9. `Web3Manager.sendSignedTransaction` calls `eth_sendRawTransaction` on each URL in
+   `Chain.rpcUrls` until one accepts it. The signed transaction is only valid on its chain, so
+   this step does not repeat the chain ID check.
+
+**The SDK padding workaround.** In Tangem SDK 3.9.2, `Secp256k1.normalize` (on by default via
+`Config.canonizeSecp256k1Signatures`) turns a high `s` into `n - s` with `System.arraycopy` and
+no left padding. When `n - s` is shorter than 32 bytes (about 1 in 256 high-S signatures), the
+`s` field ends up as those bytes followed by leftovers of the original `s`, and no recovery ID
+matches. `resolveSignature` first tries the signature unchanged. Only if that fails, and the
+card's key itself is usable, it rebuilds the candidates that bug could have produced and accepts
+one only if it recovers the card's public key. It can be deleted once the SDK pads correctly.
+
+## Adding a chain
+
+1. In `core/Chain.kt`, add a `data object` (or use `Chain.Custom`) with the chain ID, names,
+   native currency symbol, explorer URL and RPC URLs (primary first). Take the chain ID from
+   [chainlist.org](https://chainlist.org) or the chain's own documentation.
+2. Add it to `ChainRegistry.allChains`.
+3. Update `ChainTest` and run `./gradlew test`.
+
+The app checks every RPC URL against the chain ID at run time, so a wrong pairing fails instead
+of signing for the wrong network. Two caveats: native amounts are always converted with 18
+decimals, and some labels (the fee and the Max warning) say "ETH" whatever the native currency is.
+
+## Adding a token
+
+1. In `core/Token.kt`, define a `Token.ERC20(symbol, name, decimals)` in `TokenRegistry` and add
+   it to `allTokens`. The app does not read `decimals()` from the contract, so take the value
+   from the contract on the block explorer.
+2. In `core/TokenContractRegistry.kt`, add the contract address under each chain ID where the
+   token exists. The symbol is the key.
+3. Update `TokenTest` and `TokenContractRegistryTest`.
+
+The token then appears in the balance list and the token selector on those chains. A wrong
+address or decimals value can lose funds: take both from the issuer's documentation or a block
+explorer, and test with a small amount.
+
+## Tests
+
+`./gradlew test` runs JVM unit tests only; nothing talks to a card or a network.
+
+| Test                              | What it pins                                                                      |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `Eip155VectorTest`                | Signing hash, recovery ID and signed bytes against the example in EIP-155         |
+| `TransactionSignerTest`           | RLP encoding, `v` per chain ID, key decompression, input checks                   |
+| `TransactionSignerRecoveryTest`   | Recovery ID for 33, 64 and 65-byte keys; a signed transaction decodes to the card's address; bad keys throw instead of guessing |
+| `TransactionSignerResolveTest`    | The SDK padding repair, including real 31 and 30-byte `s` cases; signatures from another key still fail |
+| `RpcEndpointSelectorTest`         | Endpoint order, fallback on failure, chain ID mismatch as a hard error            |
+| `TransferChecksTest`              | Funds check, gas limit choice, nonce change                                       |
+| `TransferParamsTest`              | Chain binding of a prepared transfer, displayed symbol                            |
+| `TokenTest`, `GasUtilsTest`       | Exact unit conversion and gas editor parsing                                      |
+| `AddressUtilsTest`, `ChainTest`, `TokenContractRegistryTest`, `ErrorInfoTest`, `TransactionResultTest` | Validation, registries, error mapping, result display |
+
+Changes to signing, NFC or the Tangem SDK also need a manual test with a card: scan, check the
+address against the Tangem app, and send a small amount on Sepolia or Unichain.
+
+## Logging
+
+Timber logs only in debug builds (`TangemUnichainApp`). Debug logs contain addresses, public
+keys, transaction bytes and signatures, so redact them before sharing. Release builds plant no
+tree and print nothing.

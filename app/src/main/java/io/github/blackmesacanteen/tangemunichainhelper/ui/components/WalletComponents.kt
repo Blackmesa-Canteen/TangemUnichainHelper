@@ -1,17 +1,24 @@
 package io.github.blackmesacanteen.tangemunichainhelper.ui.components
 
+import android.content.ClipData
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.blackmesacanteen.tangemunichainhelper.core.CardInfo
 import io.github.blackmesacanteen.tangemunichainhelper.core.Chain
 import io.github.blackmesacanteen.tangemunichainhelper.core.ChainRegistry
 import io.github.blackmesacanteen.tangemunichainhelper.core.Token
+import io.github.blackmesacanteen.tangemunichainhelper.ui.SigningCheckState
 import java.math.BigDecimal
+import kotlinx.coroutines.launch
 
 /**
  * Section for scanning Tangem NFC cards.
@@ -271,5 +278,172 @@ fun BalanceRow(symbol: String, balance: String) {
             text = balance,
             style = MaterialTheme.typography.bodyLarge
         )
+    }
+}
+
+/**
+ * Card signing check: signs a fixed test message (not a transaction) with the card and verifies
+ * the signature on the phone. Needs no funds and no network; nothing is sent.
+ */
+@Composable
+fun SigningCheckSection(
+    signingCheck: SigningCheckState?,
+    isLoading: Boolean,
+    onStart: () -> Unit,
+    onSign: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    // Same clip as the deprecated ClipboardManager.setText() produced
+    fun copyToClipboard(text: String) {
+        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("plain text", text))) }
+    }
+    var copiedField by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(copiedField) {
+        if (copiedField != null) {
+            kotlinx.coroutines.delay(2000)
+            copiedField = null
+        }
+    }
+
+    val passed = signingCheck?.passed == true
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        // Same colours as TransactionSuccessCard when the check passed
+        colors = if (passed) {
+            CardDefaults.cardColors(containerColor = Color(0xFF4CAF50).copy(alpha = 0.1f))
+        } else {
+            CardDefaults.cardColors()
+        }
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (passed) "Card Signing Check Passed" else "Card Signing Check",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (passed) Color(0xFF2E7D32) else Color.Unspecified
+            )
+
+            if (signingCheck == null) {
+                Text(
+                    text = "Sign a fixed test message with the card and verify the signature on " +
+                        "this phone. Needs no funds and no network. The message is not a " +
+                        "transaction and nothing is sent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onStart,
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Check Card Signing")
+                }
+            } else {
+                Text(
+                    text = "Message",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = signingCheck.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+
+                val signatureHex = signingCheck.signatureHex
+                if (signatureHex == null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !isLoading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = onSign,
+                            enabled = !isLoading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Text("Sign with Card")
+                            }
+                        }
+                    }
+                    Text(
+                        text = "You will be prompted to scan your Tangem card. The card signs this " +
+                            "message as an EIP-191 personal message, which cannot be a transaction.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = "The card signed the message and the signature recovers the card's " +
+                            "address. Nothing was sent.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    InfoRow("Address", signingCheck.address)
+                    CopyableInfoRow(
+                        label = "Signature (65 bytes, r || s || v)",
+                        value = signatureHex,
+                        fullValue = signatureHex,
+                        onCopy = {
+                            copyToClipboard(signatureHex)
+                            copiedField = "signature"
+                        },
+                        isCopied = copiedField == "signature"
+                    )
+                    Text(
+                        text = "Any \"verify signed message\" tool can check the signature with the " +
+                            "exact message and the address.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                copyToClipboard(signingCheck.message)
+                                copiedField = "message"
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (copiedField == "message") "Copied!" else "Copy Message")
+                        }
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !isLoading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -240,6 +240,15 @@ class ErrorInfoTest {
     }
 
     @Test
+    fun `generic network error does not name a specific chain`() {
+        val error = ErrorInfo.fromMessage("Failed to get gas price: connection reset")
+
+        assertEquals(ErrorType.NETWORK, error.type)
+        assertFalse(error.message.contains("Unichain"))
+        assertTrue(error.message.contains("selected network"))
+    }
+
+    @Test
     fun `chain ID mismatch keeps its explicit message`() {
         val message = com.example.tangemunichainhelper.core.ChainIdMismatchException(
             rpcUrl = "https://rpc.example/card",

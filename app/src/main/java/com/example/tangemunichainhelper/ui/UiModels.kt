@@ -142,7 +142,7 @@ data class ErrorInfo(
                     ErrorInfo(
                         type = ErrorType.NETWORK,
                         title = "Network Error",
-                        message = "Unable to connect to Unichain network",
+                        message = "Unable to connect to the selected network",
                         suggestion = "Check your internet connection and try again",
                         isRetryable = true,
                         technicalDetails = message

@@ -139,7 +139,12 @@ one only if it recovers the card's public key. It can be deleted once the SDK pa
 ## The signing check
 
 A test of the card that needs no funds and sends nothing (`core/SigningCheck.kt`; why it signs a
-message and not a transaction is in [signing-design.md](signing-design.md#the-signing-check-signs-an-eip-191-message-not-a-transaction)):
+message and not a transaction is in [signing-design.md](signing-design.md#the-signing-check-signs-an-eip-191-message-not-a-transaction)).
+It is optional and never gates a transfer. Its entry point is one row under the scanned address in
+the Tangem Card section; the panel (`SigningCheckSection`) opens directly below that section,
+above the balances and the transfer form, and Dismiss closes it again. After a pass the row shows
+"Signing verified" (`UiState.signingCheckPassed`) for the rest of the session; a new scan resets
+it, and nothing is stored.
 
 1. `MainViewModel.startSigningCheck` builds the message: a fixed first line, the card's address
    and the current UTC time. It is shown in full before the card is tapped and cannot be edited.

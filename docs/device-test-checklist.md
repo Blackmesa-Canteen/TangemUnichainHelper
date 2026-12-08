@@ -34,14 +34,18 @@ adb logcat | grep -E "AndroidRuntime|NoSuchMethod|NoClassDefFound|InflateExcepti
    error text. Failure: the keyboard covers the field or the button.
 10. **Transfer form.** Balances load. Focus Recipient, then Amount: each field scrolls above the
     keyboard. Max works. Failure: a field hidden under the keyboard.
-11. **Card signing check (no funds needed).** Tap Check Card Signing: the message shows three
-    lines (the test line, the card's address, the current UTC time). Tap Sign with Card and tap
-    the card: the SDK sheet closes with a tick and "Card Signing Check Passed" shows the message
-    and a 65-byte signature (`0x` and 130 hex digits). The network selector and the transfer form
-    are disabled while it runs. Copy the message and the signature into an external "verify
-    signed message" tool: it reports the card's address. Repeat a few times (each run signs a new
-    time, so both recovery IDs are likely to come up) and cancel once: the error card appears and the
-    check can be tried again. Without test ETH, this is the minimum card test.
+11. **Card signing check (no funds needed).** In the Tangem Card section, under the address, tap
+    Check card signing: a panel opens directly below the section, above the balances, with the
+    message in three lines (the test line, the card's address, the current UTC time). Tap Sign
+    with Card and tap the card: the SDK sheet closes with a tick and "Card Signing Check Passed"
+    shows the message and a 65-byte signature (`0x` and 130 hex digits). The network selector and
+    the transfer form are disabled while it runs. Copy the message and the signature into an
+    external "verify signed message" tool: it reports the card's address. Dismiss: the panel
+    closes and the row shows "Signing verified" with Check again. Repeat a few times (each run
+    signs a new time, so both recovery IDs are likely to come up) and cancel once: the error card
+    appears and the check can be tried again. Scan again: the row is back to its unverified state.
+    The transfer form works without running the check. Without test ETH, this is the minimum card
+    test.
 12. **Sign a Sepolia transfer (needs Sepolia test ETH).** Prepare, check the network, recipient,
     amount and fee on the confirmation, then Sign & Send and tap the card. The "Transaction Sent"
     card appears. Tap each copy button and paste elsewhere: the text is exact. Open the explorer

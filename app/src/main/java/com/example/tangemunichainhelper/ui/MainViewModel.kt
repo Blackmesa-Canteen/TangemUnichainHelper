@@ -261,6 +261,20 @@ class MainViewModel : ViewModel() {
                     return@launch
                 }
 
+                // Exact conversion: refuse amounts with more decimals than the token has
+                // instead of silently sending a truncated amount.
+                val amountInSmallestUnit = try {
+                    token.toSmallestUnit(amountDecimal)
+                } catch (e: IllegalArgumentException) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = e.message ?: "Invalid amount"
+                        )
+                    }
+                    return@launch
+                }
+
                 // Get nonce and gas price
                 val nonceResult = web3Manager.getNonce(fromAddress)
                 val nonce = nonceResult.getOrElse { exception ->
@@ -285,7 +299,6 @@ class MainViewModel : ViewModel() {
                 }
 
                 // Estimate gas using generic method
-                val amountInSmallestUnit = token.toSmallestUnit(amountDecimal)
                 val gasLimitResult = web3Manager.estimateGasForTransfer(
                     fromAddress,
                     recipientAddress,

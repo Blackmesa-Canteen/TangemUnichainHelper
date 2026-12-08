@@ -1,36 +1,93 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-- Nothing yet
-
 ### Changed
-- **Toolchain upgrade**: Gradle 8.13 → 9.9.3, AGP 8.13.1 → 9.5.3 (built-in Kotlin, `kotlin-android` plugin removed), Kotlin 2.0.21 → 2.5.0, compileSdk/targetSdk 36 → 37 (minSdk stays 26)
-- All dependencies moved into `gradle/libs.versions.toml`; Compose versions come from the Compose BOM (2025.11.01: Compose 1.9.5, Material3 1.4.0)
-- Material Components 1.10.0 → 1.14.0, web3j 5.0.1 → 5.0.2, androidx.test.ext:junit 1.1.5 → 1.3.0
-- kotlinx-coroutines is now strictly pinned to 1.8.1, the version the app already resolved. Tangem SDK 3.9.2 calls `asFlow(BroadcastChannel)`, which was removed in coroutines 1.9.0. The pin keeps Compose ≤ 1.9, Lifecycle ≤ 2.9 and Activity ≤ 1.11 until a Tangem SDK release drops that API.
-- Removed unused dependencies (core-ktx, appcompat, ui-tooling-preview, espresso-core), the obsolete `composeOptions` block and `android.enableJetifier`
 
-### Technical
-- Added `Eip155VectorTest`, which checks the legacy-transaction signing hash, recovery ID and signed RLP against the published EIP-155 example
+- **Breaking:** the package name and application ID change from the Android Studio template
+  default to `io.github.blackmesacanteen.tangemunichainhelper`. Android treats this as a
+  different app: it installs next to 1.x instead of updating it.
+  Uninstall 1.x; the app stores no data. The signing key is unchanged.
+- **Toolchain:** Gradle 8.13 → 9.9.3, AGP 8.13.1 → 9.5.3 (built-in Kotlin, the `kotlin-android`
+  plugin is removed), Kotlin 2.0.21 → 2.5.0, compileSdk and targetSdk 36 → 37 (minSdk stays 26).
+  targetSdk 37 and Material 1.14.0 have not been tested with a card yet.
+- All dependencies are declared in `gradle/libs.versions.toml`; Compose versions come from the
+  Compose BOM (2025.11.01: Compose 1.9.5, Material3 1.4.0).
+- Material Components 1.10.0 → 1.14.0, web3j 5.0.1 → 5.0.2, androidx.test.ext:junit 1.1.5 → 1.3.0.
+- kotlinx-coroutines is now strictly pinned to 1.8.1, the version the app already resolved.
+  Tangem SDK 3.9.2 calls `asFlow(BroadcastChannel)`, which was removed in coroutines 1.9.0. The
+  pin keeps Compose ≤ 1.9, Lifecycle ≤ 2.9 and Activity ≤ 1.11 until a Tangem SDK release drops
+  that API.
+- CI: one `ci.yml` workflow runs unit tests, Android lint and a debug build on every push to
+  `main` and every pull request. Lint failures now fail the build. GitHub Actions are pinned to
+  commit SHAs.
+- Release workflow rebuilt: the tag must match `VERSION_NAME` and be on `main`, and
+  `CHANGELOG.md` must have a section for the version. Only the build job sees the keystore, and
+  it runs in the `release` environment, which needs approval. The build fails if the APK is
+  unsigned, signed with the debug key, or has more than one signer. The APK is published as
+  `tangem-unichain-helper-vX.Y.Z.apk`.
+- Issue templates are forms; the PR template is shorter.
+- Documentation rewritten: a shorter README, developer material in `docs/development.md` (was
+  `DEVELOPER.md`), the signing design history in `docs/signing-design.md`, release verification
+  in `docs/verifying-releases.md`, and new `SECURITY.md`, `CONTRIBUTING.md` and `AGENTS.md`.
+- `SECURITY_AUDIT.md` moved to `docs/security-self-review-2025-12.md` and is retitled as what it
+  is: an AI-written self-review of v1.1.0, not an independent audit.
+
+### Added
+
+- Each release ships `SHA256SUMS.txt`, a CycloneDX SBOM (`sbom.cdx.json`) and a GitHub build
+  provenance attestation for the APK, the SBOM and the checksum file.
+- CodeQL (`security-extended`), dependency review and OpenSSF Scorecard workflows; Dependabot for
+  Gradle and GitHub Actions (weekly, 7-day cooldown).
+- `Eip155VectorTest`, which checks the legacy-transaction signing hash, recovery ID and signed
+  RLP against the published EIP-155 example.
+
 ### Fixed
-- **Gas editor**: gas price is edited as exact decimal Gwei. Sub-gwei prices (normal on L2s) no longer show as `0` and are no longer saved as 0 wei; invalid, zero or negative gas price / gas limit input shows an error instead of being ignored
-- **Amount precision**: amounts with more decimals than the token supports (e.g. `1.2345678` USDC) are rejected with a clear error instead of being silently truncated
-- **Recovery ID**: signing now fails if the card's public key cannot be decompressed or has an unexpected size, instead of guessing recovery ID 0
-- **Chain verification**: `eth_chainId` is checked before balances are loaded and before a transfer is prepared or signed; a mismatch is a hard error. Reads fall back to the next URL in `Chain.rpcUrls` when an endpoint is unreachable
-- **Network switching**: a transfer prepared (or balances loaded) on one chain can no longer be used on another chain after switching networks. The network selector is disabled while a transfer is being prepared or signed
-- **Confirmation screen**: shows the real token symbol (a USDT transfer was shown as ETH) and the network the transfer was prepared for
-- **Stale nonce**: the pending nonce is fetched again right before signing; if another transaction was sent from the account meanwhile, the transfer must be prepared again
-- **ERC-20 gas estimation**: a failed estimate now stops preparation with a clear error instead of silently using a default gas limit (the transfer would probably revert). Native transfers keep the 21000 default
-- **Gas edits**: edited gas values are checked against the balance (amount + fee, or fee for token transfers) before they are accepted
-- **Error messages**: the generic network error no longer names Unichain when another network is selected
-- **Tangem SDK signature padding**: works around a Tangem SDK 3.9.2 bug (`Secp256k1.normalize` copies n − s without left-padding) that made about 1 in 256 high-S card signatures fail with "Could not determine correct recovery ID"; such signatures are now repaired, and only accepted when they recover the card's public key
+
+- **Gas editor:** gas price is edited as exact decimal Gwei. Sub-gwei prices (normal on L2s) no
+  longer show as `0` and are no longer saved as 0 wei; invalid, zero or negative gas price or gas
+  limit input shows an error instead of being ignored.
+- **Amount precision:** amounts with more decimals than the token supports (e.g. `1.2345678`
+  USDC) are rejected with a clear error instead of being silently truncated.
+- **Confirmation screen:** shows the real token symbol (a USDT transfer was shown as ETH) and the
+  network the transfer was prepared for.
+- **Stale nonce:** the pending nonce is fetched again right before signing; if another
+  transaction was sent from the account meanwhile, the transfer must be prepared again.
+- **ERC-20 gas estimation:** a failed estimate now stops preparation with a clear error instead
+  of silently using a default gas limit (the transfer would probably revert). Native transfers
+  keep the 21000 default.
+- **Gas edits:** edited gas values are checked against the balance (amount + fee, or fee for
+  token transfers) before they are accepted.
+- **Error messages:** the generic network error no longer names Unichain when another network is
+  selected.
+- **Tangem SDK signature padding:** works around a Tangem SDK 3.9.2 bug (`Secp256k1.normalize`
+  copies n − s without left-padding) that made about 1 in 256 high-S card signatures fail with
+  "Could not determine correct recovery ID"; such signatures are now repaired, and only accepted
+  when they recover the card's public key.
+
+### Security
+
+- **Recovery ID:** signing now fails if the card's public key cannot be decompressed or has an
+  unexpected size, instead of guessing recovery ID 0.
+- **Chain verification:** `eth_chainId` is checked before balances are loaded and before a
+  transfer is prepared or signed; a mismatch is a hard error. Reads fall back to the next URL in
+  `Chain.rpcUrls` when an endpoint is unreachable.
+- **Network switching:** a transfer prepared (or balances loaded) on one chain can no longer be
+  used on another chain after switching networks. The network selector is disabled while a
+  transfer is being prepared or signed.
+
+### Removed
+
+- Unused dependencies (core-ktx, appcompat, ui-tooling-preview, espresso-core), the obsolete
+  `composeOptions` block and `android.enableJetifier`.
+- The `pr.yml` and `security.yml` workflows, replaced by `ci.yml` and the workflows above.
+  Gitleaks is no longer run; GitHub secret scanning and push protection cover it.
+- `PROJECT_SUMMARY.md`, an outdated generated summary that described files that do not exist.
 
 ## [1.2.1] - 2025-12-19
 
@@ -198,30 +255,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Access code required for every signature
 - Open source for audit
 
----
-
-## How to Update This File
-
-When releasing a new version:
-
-1. Move items from `[Unreleased]` to a new version section
-2. Add the version number and date: `## [X.Y.Z] - YYYY-MM-DD`
-3. Categorize changes under:
-   - `Added` - New features
-   - `Changed` - Changes to existing features
-   - `Deprecated` - Features to be removed
-   - `Removed` - Removed features
-   - `Fixed` - Bug fixes
-   - `Security` - Security improvements
-
-Example:
-```markdown
-## [1.1.0] - 2024-12-25
-
-### Added
-- Support for USDT token
-- Transaction history view
-
-### Fixed
-- Gas estimation for complex contracts
-```
+[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.2...v1.2.0
+[1.1.2]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.0.2...v1.1.0
+[1.0.2]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/releases/tag/v1.0.0

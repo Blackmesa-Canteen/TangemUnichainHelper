@@ -1,6 +1,8 @@
 version: 2
 
 updates:
+  # Dependabot does not update gradle/verification-metadata.xml, so its Gradle PRs fail CI until a
+  # maintainer reviews and updates the checksums on the PR branch: docs/dependency-verification.md
   - package-ecosystem: gradle
     directory: /
     schedule:

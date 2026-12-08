@@ -1,307 +1,112 @@
 # Tangem Unichain Helper
 
-[![Android](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
-[![API](https://img.shields.io/badge/API-26%2B-brightgreen.svg)](https://android-arsenal.com/api?level=26)
-[![Kotlin](https://img.shields.io/badge/Kotlin-1.9-blue.svg)](https://kotlinlang.org)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![CI](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/actions/workflows/ci.yml/badge.svg)](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Blackmesa-Canteen/TangemUnichainHelper?include_prereleases)](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Blackmesa-Canteen/TangemUnichainHelper/ci.yml?branch=main&label=CI)](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/Blackmesa-Canteen/TangemUnichainHelper/codeql.yml?branch=main&label=CodeQL)](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Blackmesa-Canteen/TangemUnichainHelper/badge)](https://scorecard.dev/viewer/?uri=github.com/Blackmesa-Canteen/TangemUnichainHelper)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![Android 8.0+ (API 26)](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
+[![Kotlin 2.5](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
 
-An Android app that enables **Tangem NFC card** users to transfer ETH and ERC-20 tokens on **EVM chains not supported by the official Tangem app** — with Unichain as the default.
+An Android app that lets a Tangem NFC card sign ETH and ERC-20 transfers on EVM chains that the
+official Tangem app does not support. It ships with Unichain (default) and the Sepolia testnet.
+It is for people whose funds were sent to their Tangem address on such a chain and are stuck
+there.
 
-> **Multi-Chain Architecture (v1.1.0+)**: Built with extensible multi-chain support. Ships with Unichain (mainnet) and Sepolia (testnet). Developers can easily add any EVM chain. See [DEVELOPER.md](DEVELOPER.md) for instructions.
+Not affiliated with Tangem or Uniswap Labs.
 
-## Download
+<p align="center">
+  <img src="assets/app-screenshot.jpg" alt="The app on Unichain: card address, ETH, USDC and USDT balances, and the transfer form" width="300">
+</p>
 
-**[Download the latest APK from Releases](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/releases/latest)**
+## Download and verify
 
-Or build from source (see below).
+Download the APK from the [latest release](https://github.com/Blackmesa-Canteen/TangemUnichainHelper/releases/latest).
+Before installing, check it on a computer:
 
-## Why This Exists
+```sh
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify tangem-unichain-helper-v2.0.0.apk --repo Blackmesa-Canteen/TangemUnichainHelper
+apksigner verify --print-certs tangem-unichain-helper-v2.0.0.apk
+```
 
-The official Tangem app doesn't support all EVM chains. If you have funds stuck on an unsupported chain (like Unichain) that were sent to your Tangem wallet address, this app lets you recover them using your Tangem card.
+The certificate SHA-256 must be
+`847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065`. Details, and what each check
+proves: [docs/verifying-releases.md](docs/verifying-releases.md).
 
-**Key Features:**
-- Transfer native tokens (ETH) and ERC-20 tokens (USDC, USDT)
-- **Multi-chain support** — switch between chains in the app
-- Scan any Tangem card via NFC
-- View token balances per chain
-- Automatic gas estimation with manual editing
-- Max button with automatic gas reservation
-- EIP-55 address checksum validation
-- Easy to extend with new tokens and chains
+2.0.0 changes the package name to `io.github.blackmesacanteen.tangemunichainhelper`, so it installs
+as a new app next to 1.x. Uninstall the old one; the app stores no data.
+
+## Requirements
+
+- An Android 8.0 or newer phone with NFC.
+- A Tangem card with a secp256k1 (Ethereum) wallet.
+- Some of the chain's native currency (ETH) at the card's address to pay for gas.
+
+## Usage
+
+1. Pick the network at the top (Unichain by default).
+2. Tap **Scan Card** and hold the card to the phone. Check that the address shown is the one the
+   Tangem app shows for Ethereum.
+3. Enter the recipient, the amount and the token. **Max** leaves enough native currency for gas.
+4. Tap **Prepare Transfer**. Check the network, recipient, amount and fee on the confirmation;
+   **Edit Gas** changes the gas price or limit.
+5. Tap **Sign & Send** and hold the card to the phone again. The app shows the transaction hash
+   and an explorer link.
+
+Send a small amount first. Transactions cannot be reversed.
+
+## Supported chains and tokens
+
+| Chain    | Chain ID | Tokens                                                                                            |
+| -------- | -------- | ------------------------------------------------------------------------------------------------- |
+| Unichain | 130      | ETH; USDC `0x078D782b760474a361dDA0AF3839290b0EF57AD6`; USDT (USDT0) `0x9151434b16b9763660705744891fa906f660ecc5` |
+| Sepolia  | 11155111 | ETH (testnet)                                                                                      |
+
+Adding a chain or a token is a code change: [docs/development.md](docs/development.md).
+
+## How it works
+
+The app builds a legacy (type 0) transaction with EIP-155 replay protection, hashes it with the
+chain ID, and sends the 32-byte hash to the card. The card signs it with the key at
+`m/44'/60'/0'/0/0` and returns `r` and `s` only. The app finds the recovery ID by checking which
+one recovers the card's public key, encodes the signed transaction with
+`v = chainId * 2 + 35 + recoveryId`, and broadcasts it to the chain's RPC. Before signing it
+checks the RPC's `eth_chainId`, the amount's precision, the nonce and the balance. Why each step
+is the way it is: [docs/signing-design.md](docs/signing-design.md).
 
 ## Security
 
-- **Private keys never leave your Tangem card** — all signing happens in the card's secure element
-- No seed phrases, no key exports
-- Transaction details shown before signing
-- EIP-155 replay protection — transactions are chain-specific
-- Open source — audit the code yourself
-- [Security audit passed](SECURITY_AUDIT.md)
+- The private key stays on the card. The app sees public keys and signatures only.
+- The card has no screen and signs whatever hash the app gives it. The app decides what is
+  signed, so the app is what you trust: install only a verified release, on a phone you trust.
+- A signed transaction is valid only on the chain it was made for (EIP-155), and the app refuses
+  to continue if the RPC reports another chain ID.
+- The app stores nothing, has no analytics, and logs only in debug builds.
 
-## Screenshot
+Threat model and how to report a vulnerability: [SECURITY.md](SECURITY.md). An AI-written
+self-review of v1.1.0 (not an independent audit) is kept in
+[docs/security-self-review-2025-12.md](docs/security-self-review-2025-12.md).
 
-<p align="center">
-  <img src="assets/app-screenshot.jpg" alt="Tangem Unichain Helper App" width="300">
-</p>
+## Limitations
 
-## Quick Start
-
-### Requirements
-
-- Android device with NFC
-- Android 8.0+ (API 26)
-- Tangem card
-
-### Installation
-
-#### Option 1: Download APK (Easiest)
-1. Go to [Releases](../../releases)
-2. Download the latest `app-release.apk`
-3. Install on your Android device
-4. Allow "Install from unknown sources" if prompted
-
-#### Option 2: Build from Source
-```bash
-# Clone the repository
-git clone https://github.com/Blackmesa-Canteen/TangemUnichainHelper.git
-cd tangem-unichain-helper
-
-# Build debug APK
-./gradlew assembleDebug
-
-# APK location: app/build/outputs/apk/debug/app-debug.apk
-```
-
-### Usage
-
-1. **Select Chain** — Choose your network from the dropdown (default: Unichain)
-2. **Scan Card** — Tap "Scan Card" and hold your Tangem card to the phone
-3. **View Balances** — Native and token balances load automatically
-4. **Send Tokens** — Enter recipient address, amount, select token
-5. **Review & Sign** — Check gas fees, tap your card to sign
-
-## Supported Chains
-
-| Chain | Chain ID | Type | Native Token |
-|-------|----------|------|--------------|
-| Unichain | 130 | Mainnet (default) | ETH |
-| Sepolia | 11155111 | Testnet | ETH |
-
-> **Adding more chains?** See [DEVELOPER.md](DEVELOPER.md#adding-a-new-chain) for instructions.
-
-## Supported Tokens (Unichain)
-
-| Token | Contract | Decimals |
-|-------|----------|----------|
-| ETH | Native | 18 |
-| USDC | `0x078D782b760474a361dDA0AF3839290b0EF57AD6` | 6 |
-| USDT | `0x9151434b16b9763660705744891fa906f660ecc5` | 6 |
-
-> **Note**: Token availability varies by chain. The app dynamically shows tokens available for the selected chain.
-
-Want to add more tokens? See [Adding New Tokens](#adding-new-tokens).
-
-## How It Works
-
-The Tangem card signs whatever 32-byte hash you give it — it's chain-agnostic. We leverage this to sign **EIP-155 transactions** for any EVM chain:
-
-```
-1. User selects chain (e.g., Unichain, chain ID 130)
-2. Create transaction (nonce, gasPrice, to, value, data)
-3. Hash WITH chain ID (EIP-155 format for replay protection)
-4. Tangem signs the hash (card just signs 32 bytes)
-5. Encode with EIP-155 v value: chainId * 2 + 35 + recoveryId
-6. Broadcast to selected chain's RPC
-```
-
-This creates a **replay-protected** transaction that's valid only on the selected chain. See [DEVELOPER.md](DEVELOPER.md) for technical details.
-
-## Adding New Tokens
-
-Adding a token takes 2 steps:
-
-```kotlin
-// 1. In Token.kt - Define the token (chain-agnostic)
-object TokenRegistry {
-    val WETH = Token.ERC20(
-        symbol = "WETH",
-        name = "Wrapped Ether",
-        decimals = 18
-    )
-    // Add to allTokens list
-    val allTokens = listOf(Native, USDC, USDT, WETH)
-}
-
-// 2. In TokenContractRegistry.kt - Add contract address per chain
-private val contracts: Map<Long, Map<String, String>> = mapOf(
-    // Unichain (130)
-    130L to mapOf(
-        "USDC" to "0x078D782b...",
-        "USDT" to "0x9151434b...",
-        "WETH" to "0x..."  // Add your token's contract address
-    ),
-    // Sepolia (11155111) - if token exists there
-    11155111L to mapOf(
-        "WETH" to "0x..."
-    )
-)
-```
-
-See [DEVELOPER.md](DEVELOPER.md#adding-a-new-token) for detailed instructions.
-
-## Adding New Chains
-
-```kotlin
-// In Chain.kt - Add a new chain
-data object Polygon : Chain() {
-    override val chainId: Long = 137L
-    override val name: String = "Polygon Mainnet"
-    override val shortName: String = "Polygon"
-    override val nativeCurrencySymbol: String = "MATIC"
-    override val explorerUrl: String = "https://polygonscan.com"
-    override val rpcUrls: List<String> = listOf(
-        "https://polygon-rpc.com",
-        "https://rpc-mainnet.matic.network"
-    )
-    override val isTestnet: Boolean = false
-}
-
-// Add to ChainRegistry.allChains
-val allChains: List<Chain> = listOf(Unichain, Sepolia, Polygon)
-```
-
-See [DEVELOPER.md](DEVELOPER.md#adding-a-new-chain) for detailed instructions.
-
-## Project Structure
-
-```
-app/src/main/java/com/example/tangemunichainhelper/
-├── core/
-│   ├── AddressUtils.kt          # EIP-55 address validation
-│   ├── Chain.kt                 # Chain sealed class + ChainRegistry
-│   ├── GasUtils.kt              # Gas formatting utilities
-│   ├── NetworkConstants.kt      # (Deprecated) Use Chain.kt instead
-│   ├── TangemManager.kt         # Tangem SDK wrapper
-│   ├── Token.kt                 # Token sealed class + TokenRegistry
-│   ├── TokenContractRegistry.kt # Chain-specific token addresses
-│   └── Web3Manager.kt           # Chain-aware blockchain operations
-├── ui/
-│   ├── MainViewModel.kt         # State management with chain selection
-│   └── theme/Theme.kt           # Material theme
-├── MainActivity.kt              # Compose UI with ChainSelector
-└── TangemUnichainApp.kt         # Application class
-```
-
-## Troubleshooting
-
-### NFC Not Working
-- Enable NFC in device settings
-- Remove thick phone case
-- Hold card flat against phone back
-- Try different positions (NFC location varies by phone)
-
-### Transaction Failed
-- Ensure sufficient native token (ETH/MATIC) for gas
-- Verify recipient address is correct
-- Increase gas limit if needed
-- Check the chain's block explorer for network status
-
-### "Invalid Sender" Error
-This means the transaction signature is invalid. If you modified the code, ensure:
-- Hash uses EIP-155 format (includes chain ID)
-- v value = `chainId * 2 + 35 + recoveryId`
-
-### Balance Not Showing
-- Tap refresh button
-- Check internet connection
-- Verify you're on the correct chain
-- Verify token contract address is correct for that chain
-
-### Wrong Chain
-- Use the chain selector dropdown at the top of the app
-- Each chain has separate balances and tokens
-
-## Development
-
-### Tech Stack
-
-- **Language**: Kotlin
-- **UI**: Jetpack Compose + Material 3
-- **Blockchain**: Web3j
-- **NFC**: Tangem SDK
-- **Architecture**: MVVM with StateFlow
-
-### Building
-
-```bash
-# Debug build
-./gradlew assembleDebug
-
-# Release build
-./gradlew assembleRelease
-
-# Run tests
-./gradlew test
-```
-
-### Dependencies
-
-- Tangem SDK 3.9.2
-- Web3j 5.0.1
-- Jetpack Compose + Material 3
-- Kotlin Coroutines 1.6.4
-- Timber (logging)
-
-### Requirements
-
-- Java 21 (required by web3j 5.0.1)
-
-## Contributing
-
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## Documentation
-
-- [DEVELOPER.md](DEVELOPER.md) — Technical deep-dive, adding tokens and chains
-- [SECURITY_AUDIT.md](SECURITY_AUDIT.md) — Security audit report
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution guidelines
-- [CHANGELOG.md](CHANGELOG.md) — Version history and release notes
+- Only the first secp256k1 wallet on the card, and only the `m/44'/60'/0'/0/0` address.
+- Legacy gas pricing (`gasPrice` from `eth_gasPrice`); no EIP-1559 fees.
+- Chains, RPC endpoints and token contracts are built in; there is no custom network setting.
+- Not tested on every Tangem card generation.
 
 ## Disclaimer
 
-**USE AT YOUR OWN RISK.**
+Provided as is, without warranty (see [LICENSE](LICENSE)). You are responsible for checking the
+recipient, the network and the amount. The authors are not responsible for lost funds.
 
-- This software is provided "as is" without warranty
-- Always test with small amounts first
-- Triple-check recipient addresses — transactions cannot be reversed
-- Verify you're on the correct chain before sending
-- The authors are not responsible for any lost funds
+## Development and AI assistance
 
-## License
+Written with AI coding assistants (Anthropic's Claude models) under the maintainer's direction;
+the maintainer reviews every change and is responsible for the code. Build instructions and the
+architecture: [docs/development.md](docs/development.md). Release history:
+[CHANGELOG.md](CHANGELOG.md).
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
+## Contributing, licence, donations
 
-## Acknowledgments
-
-- [Tangem](https://tangem.com) — for the amazing NFC cards and SDK
-- [Unichain](https://unichain.org) — for the network
-- [Web3j](https://web3j.io) — for the Ethereum library
-
-## Support
-
-If this project helped you recover your funds, consider supporting development:
-
-- **ETH/EVM**: `openjdk.eth`
-- **Star this repo** to help others find it
-
----
-
-**If this project helped you recover your funds, consider starring the repo**
+Contributions: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md). Licence:
+[MIT](LICENSE). If the app helped you, donations go to `openjdk.eth`.

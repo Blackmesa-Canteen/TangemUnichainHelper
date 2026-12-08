@@ -119,7 +119,8 @@ the `release` environment unless the maintainer explicitly tells it to do that s
 
 1. `main` is green: the last `CI` and `CodeQL` runs on `main` passed. The `release` environment
    exists with the maintainer as required reviewer and holds the four signing secrets named in
-   the header of `release.yml`.
+   the header of `release.yml`. The keystore itself exists only in the maintainer's password
+   manager and in those secrets; an agent never asks for it, prints it or stores it.
 2. If the release changes the Android target (compileSdk, targetSdk, minSdk), the Tangem SDK,
    Material or AppCompat, the signing path, or the UI: the maintainer has run
    `docs/device-test-checklist.md` on a real phone with a card. An agent cannot do this. Ask the
@@ -171,9 +172,10 @@ the `release` environment unless the maintainer explicitly tells it to do that s
 ### After
 
 10. In the run summary, the signing certificate SHA-256 must be
-    `847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065` (DN
-    `CN=Worker, OU=996, O=Company, L=Tokyo, ST=Japan, C=JP`). Setting the repository variable
-    `RELEASE_CERT_SHA256` to that value makes the workflow enforce it.
+    `ee5d89fcb8b68f7c6f525df2ecad2ad97e3fae40dff71bee49f8b17ebb4a91bf` (DN
+    `CN=TangemUnichainHelper, O=Blackmesa-Canteen`). The repository variable
+    `RELEASE_CERT_SHA256` holds that value, so the workflow enforces it. The key was created
+    for 2.0.0; v1.2.1 was signed with another, retired key (see `docs/verifying-releases.md`).
 11. The release has exactly `tangem-unichain-helper-vX.Y.Z.apk`, `sbom.cdx.json` and
     `SHA256SUMS.txt`. Download them and check:
 

@@ -55,14 +55,22 @@ apksigner verify --print-certs "tangem-unichain-helper-v$v.apk"
 Expected output, among other lines:
 
 ```
-Signer #1 certificate DN: CN=Worker, OU=996, O=Company, L=Tokyo, ST=Japan, C=JP
-Signer #1 certificate SHA-256 digest: 847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065
+Signer #1 certificate DN: CN=TangemUnichainHelper, O=Blackmesa-Canteen
+Signer #1 certificate SHA-256 digest: ee5d89fcb8b68f7c6f525df2ecad2ad97e3fae40dff71bee49f8b17ebb4a91bf
 ```
 
-The SHA-256 digest is what matters; the DN is a label anyone can copy. The value above was read
-from the published v1.2.1 APK, and 2.0.0 is signed with the same key. Android refuses to update
-an installed app with an APK signed by a different key, but nothing checks the first install;
+The SHA-256 digest is what matters; the DN is a label anyone can copy. Android refuses to update
+an installed app with an APK signed by a different key, but nothing checks the first install, and
 2.0.0 is a first install, because its package name is new.
+
+| Releases       | Package                                          | Certificate SHA-256                                                |
+| -------------- | ------------------------------------------------ | ------------------------------------------------------------------ |
+| 2.0.0 and later | `io.github.blackmesacanteen.tangemunichainhelper` | `ee5d89fcb8b68f7c6f525df2ecad2ad97e3fae40dff71bee49f8b17ebb4a91bf` |
+| 1.2.1          | the Android Studio template package              | `847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065` (retired) |
+
+The key for 2.0.0 was created new; the 1.x key is no longer used. Of the 1.x APKs on the releases
+page, only v1.2.1 is signed. The APKs of v1.0.2 to v1.2.0 carry no signature (`apksigner` reports
+"DOES NOT VERIFY"), so Android will not install them.
 
 If any check fails, do not install the APK, and report it as described in
 [SECURITY.md](../SECURITY.md).

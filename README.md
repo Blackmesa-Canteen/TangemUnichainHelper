@@ -35,7 +35,7 @@ apksigner verify --print-certs tangem-unichain-helper-v2.0.0.apk
 ```
 
 The certificate SHA-256 must be
-`847f7044fbaf20550f0c9dbd8163fe5c84607913501d7fce50e10e6182786065`. Details, and what each check
+`ee5d89fcb8b68f7c6f525df2ecad2ad97e3fae40dff71bee49f8b17ebb4a91bf`. Details, and what each check
 proves: [docs/verifying-releases.md](docs/verifying-releases.md).
 
 2.0.0 changes the package name to `io.github.blackmesacanteen.tangemunichainhelper`, so it installs

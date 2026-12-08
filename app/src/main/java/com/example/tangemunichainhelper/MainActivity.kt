@@ -1,8 +1,11 @@
 package com.example.tangemunichainhelper
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +27,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var tangemManager: TangemManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Android 15+ draws apps targeting API 35+ edge-to-edge anyway; opting in here gives the
+        // same layout on older versions and sets the bar icon colours. The top app bar is dark
+        // purple in light and dark theme, so the status bar icons stay light.
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
 
         // Initialize Tangem Manager
@@ -52,6 +59,8 @@ fun MainScreen(viewModel: MainViewModel) {
     val scrollState = rememberScrollState()
 
     Scaffold(
+        // safeDrawing = system bars + display cutout + IME, so the form stays above the keyboard
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = { Text("Tangem Unichain Wallet") },

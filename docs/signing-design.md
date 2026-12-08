@@ -121,6 +121,37 @@ The hash has no chain ID, so the 65-byte result uses `v = 27 + recoveryId`, the 
 convention. `SigningCheckTest` checks the hash and the signature against web3j's own EIP-191 code
 (`Sign.getEthereumMessageHash`, `Sign.signPrefixedMessage`).
 
+## Card attestation is offline
+
+`TangemManager` sets `Config.attestationMode = AttestationTask.Mode.Offline`. Evidence is from
+Tangem SDK 3.9.2 (`core-3.9.2.jar`, built 2024-10-28 from the tree of upstream commit `9188afc`
+in today's rewritten history; the bytecode was compared with the source):
+
+- `scanCard` runs `ScanTask`, which runs `AttestationTask` as its last step. `sign` runs
+  `SignCommand` only; no mode changes signing.
+- In every mode the card signs a random 16-byte challenge plus its own salt with its card key
+  (`AttestCardKeyCommand`), and the SDK checks it against the card public key the same card
+  reported. Nothing is checked against a Tangem manufacturer or issuer key on the phone.
+- Normal mode (the default) then posts the card ID and card public key to
+  `https://verify.tangem.com/card/verify-and-get-info`, hard-coded in
+  `TangemApi.Companion.BaseUrl` and not configurable. That host no longer resolves, so every scan
+  ended in "Online attestation failed", whatever the card. A result is cached in the SDK's
+  `TrustedCardsRepo` only after the server says yes, so nothing was cached and the dialog came
+  back each time.
+- Offline mode skips the server and the dialog. The `Card` returned, its wallets and derived keys
+  are the same; the NFC session is no longer paused while waiting for the network.
+
+What is lost: the server lookup was the only check that the card key belongs to a card Tangem
+made. It is lost in Normal mode too while the host is gone, and the dialog then appeared for
+genuine and fake cards alike. What changes: in 3.9.2 Offline mode, a failed challenge
+(`cardKeyAttestation = Failed`) no longer stops the scan; Normal mode stopped it with
+`CardVerificationFailed`. A development card (firmware type `Sdk`) is no longer flagged either.
+
+Later SDK sources (`master`, 3.9.3, unreleased) take the server from `Config.tangemApiBaseUrl`
+(the Tangem app uses `https://api.tangem.org/` with its own API key) and verify an
+issuer-and-manufacturer certificate chain for the card key; a failed challenge stops the scan in
+every mode. Revisit this setting on a Tangem SDK upgrade.
+
 ## Checks before signing
 
 Later fixes added checks around the signing step, each for a failure that could sign or send the

@@ -8,6 +8,7 @@ import com.tangem.common.card.EllipticCurve
 import com.tangem.common.core.Config
 import com.tangem.common.core.TangemSdkError
 import com.tangem.crypto.hdWallet.DerivationPath
+import com.tangem.operations.attestation.AttestationTask
 import com.tangem.sdk.extensions.init
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.bouncycastle.jce.ECNamedCurveTable
@@ -24,6 +25,15 @@ class TangemManager(private val activity: ComponentActivity) {
     private val tangemSdk: TangemSdk = TangemSdk.init(
         activity = activity,
         config = Config().apply {
+            // Offline attestation: the card still proves it holds the private key of the card key
+            // it reports (AttestCardKeyCommand), but the SDK no longer asks Tangem's server whether
+            // that key belongs to a card Tangem made. In SDK 3.9.2 that server is hard-coded to
+            // https://verify.tangem.com/ (TangemApi.Companion.BaseUrl.VERIFY), which no longer
+            // resolves, so Normal mode showed "Online attestation failed" on every scan for every
+            // card. Sign does not run attestation in either mode. See docs/signing-design.md.
+            // Revisit on a Tangem SDK upgrade: later SDKs take the server from
+            // Config.tangemApiBaseUrl and verify a certificate chain.
+            attestationMode = AttestationTask.Mode.Offline
             // Set default derivation paths for Ethereum
             defaultDerivationPaths = mutableMapOf(
                 EllipticCurve.Secp256k1 to listOf(

@@ -539,7 +539,7 @@ class MainViewModel : ViewModel() {
                     return@launch
                 }
 
-                // Step 2: Get hash for Tangem signing (uses Ethereum chain ID 1)
+                // Step 2: Get the EIP-155 hash for Tangem signing (includes the current chain's ID)
                 val transactionHash = web3Manager.getTransactionHashForTangemSigning(rawTransaction)
 
                 Timber.d("=== ABOUT TO SIGN ===")
@@ -593,7 +593,7 @@ class MainViewModel : ViewModel() {
                     chainId = web3Manager.currentChain.chainId
                 )
 
-                // Step 6: Send to Unichain network
+                // Step 6: Broadcast to the current chain
                 val txHashResult = web3Manager.sendSignedTransaction(signedTransaction)
 
                 txHashResult.fold(

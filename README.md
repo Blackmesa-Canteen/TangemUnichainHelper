@@ -53,6 +53,7 @@ as a new app next to 1.x. Uninstall the old one; the app stores no data.
 1. Pick the network at the top (Unichain by default).
 2. Tap **Scan Card** and hold the card to the phone. Check that the address shown is the one the
    Tangem app shows for Ethereum.
+   If the sheet stays on scanning, lift the card and hold it to the phone again, without moving it.
 3. Enter the recipient, the amount and the token. **Max** leaves enough native currency for gas.
 4. Tap **Prepare Transfer**. Check the network, recipient, amount and fee on the confirmation;
    **Edit Gas** changes the gas price or limit.

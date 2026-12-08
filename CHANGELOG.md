@@ -12,7 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the package name and application ID change from the Android Studio template
   default to `io.github.blackmesacanteen.tangemunichainhelper`. Android treats this as a
   different app: it installs next to 1.x instead of updating it.
-  Uninstall 1.x; the app stores no data. The signing key is unchanged.
+  Uninstall 1.x; the app stores no data.
+- **New signing key.** Releases from 2.0.0 on are signed with a new key (certificate SHA-256
+  `ee5d89fcb8b68f7c6f525df2ecad2ad97e3fae40dff71bee49f8b17ebb4a91bf`); the key used for 1.x is
+  retired. Because the package name changes in the same release, nobody updates across the two
+  keys.
 - **Toolchain:** Gradle 8.13 → 9.9.3, AGP 8.13.1 → 9.5.3 (built-in Kotlin, the `kotlin-android`
   plugin is removed), Kotlin 2.0.21 → 2.4.21, compileSdk and targetSdk 36 → 37 (minSdk stays 26).
 - **Dependency supply chain:** JitPack may now serve only the Tangem SDK group; Google Maven only

@@ -39,7 +39,7 @@ jobs:
         run: ./gradlew test lint assembleDebug --continue --stacktrace
 
       # build/reports/dependency-verification/ explains a dependency verification failure
-      # (expected on Gradle Dependabot PRs; see docs/dependency-verification.md).
+      # (only the Tangem SDK is pinned; see docs/dependency-verification.md).
       - name: Upload test, lint and dependency verification reports
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

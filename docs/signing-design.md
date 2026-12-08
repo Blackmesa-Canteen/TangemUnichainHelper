@@ -143,14 +143,19 @@ in today's rewritten history; the bytecode was compared with the source):
 
 What is lost: the server lookup was the only check that the card key belongs to a card Tangem
 made. It is lost in Normal mode too while the host is gone, and the dialog then appeared for
-genuine and fake cards alike. What changes: in 3.9.2 Offline mode, a failed challenge
-(`cardKeyAttestation = Failed`) no longer stops the scan; Normal mode stopped it with
-`CardVerificationFailed`. A development card (firmware type `Sdk`) is no longer flagged either.
+genuine and fake cards alike.
+
+A failed challenge is still refused, by the app: in 3.9.2 Offline mode the SDK returns such a
+card (`cardKeyAttestation = Failed`) instead of stopping, as Normal mode did with
+`CardVerificationFailed`. `scanCard` therefore passes the status to `CardAttestationCheck`, which
+rejects `Failed` and accepts every other status (`CardAttestationCheckTest`). A development card
+(firmware type `Sdk`) is no longer flagged: Normal mode showed a "development card" dialog, Offline
+mode does not, and the app does not add one.
 
 Later SDK sources (`master`, 3.9.3, unreleased) take the server from `Config.tangemApiBaseUrl`
 (the Tangem app uses `https://api.tangem.org/` with its own API key) and verify an
 issuer-and-manufacturer certificate chain for the card key; a failed challenge stops the scan in
-every mode. Revisit this setting on a Tangem SDK upgrade.
+every mode, so `CardAttestationCheck` can go then. Revisit this setting on a Tangem SDK upgrade.
 
 ## Checks before signing
 

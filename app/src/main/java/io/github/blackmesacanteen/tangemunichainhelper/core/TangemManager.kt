@@ -26,7 +26,8 @@ class TangemManager(private val activity: ComponentActivity) {
         activity = activity,
         config = Config().apply {
             // Offline attestation: the card still proves it holds the private key of the card key
-            // it reports (AttestCardKeyCommand), but the SDK no longer asks Tangem's server whether
+            // it reports (AttestCardKeyCommand; scanCard rejects a failure, see
+            // CardAttestationCheck), but the SDK no longer asks Tangem's server whether
             // that key belongs to a card Tangem made. In SDK 3.9.2 that server is hard-coded to
             // https://verify.tangem.com/ (TangemApi.Companion.BaseUrl.VERIFY), which no longer
             // resolves, so Normal mode showed "Online attestation failed" on every scan for every
@@ -53,6 +54,13 @@ class TangemManager(private val activity: ComponentActivity) {
                 when (result) {
                     is CompletionResult.Success -> {
                         val card = result.data
+
+                        // Offline attestation in SDK 3.9.2 returns a card that failed the card
+                        // key challenge instead of stopping; reject it here.
+                        CardAttestationCheck.rejectionMessage(card.attestation.cardKeyAttestation)?.let { message ->
+                            continuation.resume(Result.failure(Exception(message)))
+                            return@scanCard
+                        }
                         Timber.d("Card scanned successfully. Card ID: ${card.cardId}")
 
                         // Find Secp256k1 wallet (Ethereum)

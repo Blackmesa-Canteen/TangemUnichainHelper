@@ -5,7 +5,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Blackmesa-Canteen/TangemUnichainHelper/badge)](https://scorecard.dev/viewer/?uri=github.com/Blackmesa-Canteen/TangemUnichainHelper)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![Android 8.0+ (API 26)](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
-[![Kotlin 2.5](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
+[![Kotlin 2.4](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
 
 An Android app that lets a Tangem NFC card sign ETH and ERC-20 transfers on EVM chains that the
 official Tangem app does not support. It ships with Unichain (default) and the Sepolia testnet.

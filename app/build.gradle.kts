@@ -90,35 +90,36 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
 
-    // Compose
-    implementation("androidx.compose.ui:ui:1.9.4")
-    implementation("androidx.compose.ui:ui-graphics:1.9.4")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.9.4")
-    implementation("androidx.compose.material3:material3:1.4.0")
-    implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    // Compose (versions from the BOM)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
 
     // Tangem SDK (3.9.2 adds support for newer card firmware curves)
-    // Note: Use capital 'Tangem' - JitPack is case-sensitive
-    implementation("com.github.Tangem.tangem-sdk-android:android:3.9.2")
-    implementation("com.github.Tangem.tangem-sdk-android:core:3.9.2")
+    implementation(libs.tangem.sdk.android)
+    implementation(libs.tangem.sdk.core)
 
     // web3j
-    implementation("org.web3j:core:5.0.1")
-    implementation("org.web3j:crypto:5.0.1")
+    implementation(libs.web3j.core)
+    implementation(libs.web3j.crypto)
 
     // Coroutines
     // Force use older coroutines version compatible with Tangem SDK
     // Tangem SDK is trying to use a deprecated Kotlin Coroutines API (BroadcastChannel.asFlow()) that was removed in newer versions of kotlinx-coroutines.
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4")
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.core)
 
     // Logging
-    implementation("com.jakewharton.timber:timber:5.0.1")
+    implementation(libs.timber)
+
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
 }

@@ -24,6 +24,18 @@ updates:
       # Material 1.13.0 removed from its R class; with it every card scan fails.
       - dependency-name: "com.google.android.material:material"
         versions: ["[1.13.0,)"]
+      # CodeQL (a required check) cannot analyse Kotlin 2.4.30 or later yet, so such a PR can only
+      # fail. Remove this entry when a CodeQL release supports the newer Kotlin (see the comment
+      # on "kotlin" in gradle/libs.versions.toml). kotlinx-coroutines is not matched.
+      - dependency-name: "org.jetbrains.kotlin:*"
+        versions: ["[2.4.30,)"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions: ["[2.4.30,)"]
+      # BOM 2026.11.01 maps to Compose 1.13.0, which requires compileSdk 37.1; the project
+      # compiles against 37, so such a PR fails checkDebugAarMetadata. Remove this entry when
+      # compileSdk is raised (a change of the Android target: device test first).
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: ["[2026.11.01,)"]
       # web3j 5.0.3 moved to Jackson 3, which needs Android SDK 34+; minSdk is 26.
       - dependency-name: "org.web3j:*"
         versions: ["[5.0.3,)"]

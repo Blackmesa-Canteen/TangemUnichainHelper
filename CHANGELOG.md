@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **No double payment after an unclear broadcast:** when an RPC endpoint took a transaction and
+  then timed out, and the next one answered "already known", the app reported a failed send and
+  suggested trying again, although the transaction was on its way. The app now computes the
+  transaction hash itself, counts "already known" as sent, and looks the hash up when no endpoint
+  accepted it. If it still cannot tell, it shows "Transaction Status Unknown" with the hash and the
+  explorer link, and the next transfer from that card on that network first checks that hash.
+- **Gas caps:** a gas price above 10 Gwei on Unichain or 500 Gwei on Sepolia, or a gas limit above
+  1,000,000, is refused, whether it comes from the RPC or the gas editor.
+- **One transfer at a time:** a second tap on Prepare Transfer or Sign & Send does nothing while
+  one runs, and the network, the card and the gas cannot be changed meanwhile. Signing, encoding
+  and broadcasting use the network the transfer was prepared on.
+- **Sender shown and checked:** the confirmation shows the sending address (From). Scanning a card
+  clears a prepared transfer, and a transfer is only signed by the card it was prepared for.
+- **Recipient checks:** the zero address and the built-in token contracts are refused as
+  recipients. An address typed with `0X` is now sent correctly instead of being signed as an
+  invalid transaction.
+- **Nonce cross-check:** the pending nonce is compared with a second RPC endpoint of the network,
+  when one answers, before preparing and before signing.
+- Debug builds no longer log the signed transaction in `Web3Manager`, only its hash.
+
+### Fixed
+
+- **Max for the native currency** now reserves the same fee that Prepare Transfer uses, so Max
+  followed by Prepare no longer fails with "Insufficient ETH".
+- **Token after a network switch:** the transfer form now selects the native currency and clears
+  the amount, instead of preparing the native currency while no token was shown as selected.
+- **Sepolia could not be selected:** all three built-in Sepolia RPC endpoints had stopped working
+  (dRPC dropped it from its free plan, `rpc.sepolia.org` and `rpc2.sepolia.org` are gone). The app
+  now uses `1rpc.io`, `rpc.sentio.xyz` and `api.zan.top`.
+
+### Changed
+
+- **Tangem SDK:** 3.9.2 → the JitPack build of upstream commit `873e4db` (2026-12-05). The app
+  still runs offline card attestation and still cannot tell a genuine Tangem card from a fake one.
+  A card that fails the card key check is now refused by the SDK itself, with the same "Do not use
+  it" message as before. Not verified with a real card yet.
+- kotlinx-coroutines 1.8.1 → 1.10.2: the new Tangem SDK no longer needs the old version.
+- Material Components 1.14.0 → 1.12.0: the new Tangem SDK's NFC sheet cannot be shown with
+  1.13.0 or later.
+- **Card scan:** the app uses the first secp256k1 wallet that has a public key, and says so when
+  the card returns none. A card that requires a backup and has none (firmware 8.59 or later) is
+  refused with "Card Backup Required". The backup is the card's own, made in the Tangem app; this
+  app still stores nothing.
+- **New app icon:** a card with a send arrow under NFC waves, replacing the chain-link icon. The
+  unused pre-Android 8 bitmap icons are removed (minSdk is 26, which always uses the adaptive icon).
+
 ## [2.0.0] - 2026-12-08
 
 Two release candidates came first: 2.0.0-rc.1 was tagged but not published (the release workflow

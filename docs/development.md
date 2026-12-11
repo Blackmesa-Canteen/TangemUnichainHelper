@@ -100,11 +100,13 @@ A second tap while a transfer is being prepared or signed does nothing (`Transfe
    more decimals than the token has (for example `1.2345678` USDC) is an error, not a rounding.
 3. `Web3Manager.verifyChain` asks each URL in `Chain.rpcUrls`, in order, for `eth_chainId`. An
    unreachable endpoint falls through to the next; a different chain ID is a hard error and the
-   remaining URLs are not tried. Later reads use the endpoint that passed.
-4. Pending nonce from that endpoint, and from a second endpoint of the chain that passes the same
-   `eth_chainId` check (`RpcEndpointSelector.selectSecondVerifiedEndpoint`). If both answer with
-   different values, preparation stops (`TransferChecks.nonceDisagreementError`); if no second
-   endpoint answers, the first value is used.
+   remaining URLs are not tried. Later reads try the endpoint that passed first (see "RPC reads"
+   below).
+4. Pending nonce, and the pending nonce from another endpoint of the chain than the one that
+   answered (`Web3Manager.getNonceFromSecondEndpoint`). If two different endpoints answer with
+   different values, preparation stops (`TransferChecks.compareNonces`,
+   `nonceDisagreementError`); if no other endpoint answers, the first value is used. A second
+   value from the same endpoint never counts as agreement.
 5. If an earlier broadcast from this card on this chain ended with an unknown outcome, its hash is
    looked up first (`UncertainTransfers.decide`): found means it was sent, so this transfer is not
    prepared; not found with the same pending nonce means it was dropped, and preparation goes on;
@@ -128,6 +130,18 @@ is being signed. The network selector is disabled while a transfer is being prep
 `selectChain` refuses while one is in flight, and switching networks clears a prepared transfer.
 After a network switch the transfer form selects the native currency and clears the amount.
 
+**RPC reads** (`Web3Manager.readWithFallback`, rules in `RpcEndpointSelector.readWithFallback`).
+`eth_getBalance`, `eth_gasPrice`, `eth_getTransactionCount`, `eth_estimateGas` and the ERC-20
+`eth_call` first ask the endpoint `verifyChain` picked, then the chain's other endpoints in list
+order (`RpcEndpointSelector.fallbackOrder`), each at most once and without delays. An endpoint is
+used only after it reported the chain's ID; the result is cached until the next `verifyChain`,
+which every balance load, prepare and execute starts with. A different chain ID is the hard
+"Wrong network" error. A transport failure (connection failure, timeout, HTTP error such as 429,
+unreadable reply) moves on to the next endpoint; a JSON-RPC error in a readable reply (for
+example a reverted gas estimate) is the answer and is not asked elsewhere. If every endpoint
+fails, the error names each one. A fallback does not change which endpoint the next read tries
+first. Broadcast and the transaction lookup ask every endpoint themselves (below).
+
 **Max** (`MainViewModel.calculateMaxTransferAmount`). For the native currency it reserves the fee
 that Prepare will use: the same gas estimate (to the recipient typed so far, or to the card's own
 address if none is valid yet) with the same 20% margin, and `TransferChecks.maxNativeSendable`.
@@ -142,7 +156,7 @@ Everything chain-specific comes from `TransferParams.chain`.
 3. The gas caps again.
 4. `verifyChain` again.
 5. The pending nonce is read again; if it changed (another transaction was sent from the
-   account), the transfer is dropped and must be prepared again. A second endpoint's nonce must
+   account), the transfer is dropped and must be prepared again. Another endpoint's nonce must
    agree, as in Prepare.
 6. The current chain is checked again, then the unsigned legacy transaction is built:
    `RawTransaction.createEtherTransaction` for the native currency, or a call of
@@ -242,10 +256,10 @@ explorer, and test with a small amount.
 | `TransactionSignerResolveTest`    | The SDK padding repair, including real 31 and 30-byte `s` cases; signatures from another key still fail |
 | `SigningCheckTest`                | Signing check message, EIP-191 hash and 65-byte signature against web3j; wrong message or address fails |
 | `ScannedCardTest`                 | Wallet choice with the SDK's nullable public key; the "do not use this card" message for a failed card key check |
-| `RpcEndpointSelectorTest`         | Endpoint order, fallback on failure, chain ID mismatch as a hard error; the second endpoint for the nonce cross-check |
+| `RpcEndpointSelectorTest`         | Endpoint order, fallback on failure, chain ID mismatch as a hard error; read fallback: transport failure moves on, JSON-RPC error does not, order and exclusion of endpoints |
 | `BroadcastClassifierTest`         | Local transaction hash; sent, rejected or unknown after a broadcast, including "already known" after a timeout |
 | `UncertainTransferTest`           | What Prepare does after an unknown broadcast outcome; that error is not retryable  |
-| `TransferChecksTest`              | Funds check, gas limit choice, nonce change, nonce disagreement, gas caps, sender binding, recipient refusals and the `0X` prefix, Max for the native currency |
+| `TransferChecksTest`              | Funds check, gas limit choice, nonce change, nonce comparison of two different endpoints, gas caps, sender binding, recipient refusals and the `0X` prefix, Max for the native currency |
 | `TransferGuardTest`               | No second transfer while one is in flight; the selected token is the one shown     |
 | `TransferParamsTest`              | Chain binding of a prepared transfer, displayed symbol                            |
 | `TokenTest`, `GasUtilsTest`       | Exact unit conversion and gas editor parsing                                      |

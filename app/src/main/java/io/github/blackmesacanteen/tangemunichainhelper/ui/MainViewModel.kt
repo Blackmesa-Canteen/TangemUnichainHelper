@@ -322,22 +322,24 @@ class MainViewModel : ViewModel() {
 
             // Make sure the RPC really serves the configured chain before reading
             // nonce / gas / balances for this transaction.
-            val verifiedUrl = web3Manager.verifyChain().getOrElse { exception ->
+            web3Manager.verifyChain().getOrElse { exception ->
                 failPrepare(exception.message ?: "Failed to verify network")
                 return
             }
 
-            // Get nonce, and the same from a second endpoint of the chain if one answers
-            val nonce = web3Manager.getNonce(fromAddress).getOrElse { exception ->
+            // Get nonce, and the same from another endpoint of the chain than the one that
+            // answered, if one answers
+            val nonceRead = web3Manager.getNonce(fromAddress).getOrElse { exception ->
                 failPrepare("Failed to get nonce: ${exception.message}")
                 return
             }
-            val secondNonce = web3Manager.getNonceFromSecondEndpoint(fromAddress, verifiedUrl)
+            val nonce = nonceRead.value
+            val secondNonce = web3Manager.getNonceFromSecondEndpoint(fromAddress, nonceRead)
                 .getOrElse { exception ->
                     failPrepare(exception.message ?: "Failed to verify network")
                     return
                 }
-            TransferChecks.nonceDisagreementError(nonce, secondNonce)?.let { message ->
+            TransferChecks.nonceDisagreementError(nonceRead, secondNonce)?.let { message ->
                 failPrepare(message)
                 return
             }
@@ -529,7 +531,7 @@ class MainViewModel : ViewModel() {
         }
 
         // Precondition: the RPC must serve the configured chain before anything is signed.
-        val verifiedUrl = web3Manager.verifyChain().getOrElse { exception ->
+        web3Manager.verifyChain().getOrElse { exception ->
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -540,7 +542,7 @@ class MainViewModel : ViewModel() {
         }
 
         // Precondition: the pending nonce must still be the prepared one.
-        val currentNonce = web3Manager.getNonce(cardInfo.walletAddress).getOrElse { exception ->
+        val currentNonceRead = web3Manager.getNonce(cardInfo.walletAddress).getOrElse { exception ->
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -549,6 +551,7 @@ class MainViewModel : ViewModel() {
             }
             return
         }
+        val currentNonce = currentNonceRead.value
         TransferChecks.nonceChangedError(transferParams.nonce, currentNonce)?.let { message ->
             _uiState.update {
                 it.copy(
@@ -560,13 +563,14 @@ class MainViewModel : ViewModel() {
             return
         }
 
-        // Precondition: a second endpoint, if one answers, reports the same pending nonce.
-        val secondNonce = web3Manager.getNonceFromSecondEndpoint(cardInfo.walletAddress, verifiedUrl)
+        // Precondition: another endpoint than the one that answered, if one answers, reports the
+        // same pending nonce.
+        val secondNonce = web3Manager.getNonceFromSecondEndpoint(cardInfo.walletAddress, currentNonceRead)
             .getOrElse { exception ->
                 _uiState.update { it.copy(isLoading = false, error = exception.message ?: "Failed to verify network") }
                 return
             }
-        TransferChecks.nonceDisagreementError(currentNonce, secondNonce)?.let { message ->
+        TransferChecks.nonceDisagreementError(currentNonceRead, secondNonce)?.let { message ->
             _uiState.update { it.copy(isLoading = false, error = message) }
             return
         }

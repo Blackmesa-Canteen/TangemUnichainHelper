@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import io.github.blackmesacanteen.tangemunichainhelper.core.AddressUtils
 import io.github.blackmesacanteen.tangemunichainhelper.core.Chain
 import io.github.blackmesacanteen.tangemunichainhelper.core.GasUtils
+import io.github.blackmesacanteen.tangemunichainhelper.core.RpcRead
 import io.github.blackmesacanteen.tangemunichainhelper.core.Token
 import io.github.blackmesacanteen.tangemunichainhelper.core.TokenRegistry
 import org.junit.Test
@@ -135,16 +136,37 @@ class TransferChecksTest {
     // Nonce from a second endpoint
     // =========================================================================
 
+    private fun nonceAt(url: String, nonce: Long) = RpcRead(url, BigInteger.valueOf(nonce))
+
     @Test
-    fun `nonces that agree, or no second endpoint, pass`() {
-        assertNull(TransferChecks.nonceDisagreementError(BigInteger.valueOf(7), BigInteger.valueOf(7)))
-        // Second endpoint unreachable, or the chain has one URL: proceed as before
-        assertNull(TransferChecks.nonceDisagreementError(BigInteger.valueOf(7), null))
+    fun `nonces from two different endpoints that agree pass`() {
+        val first = nonceAt("https://a.example", 7)
+        assertEquals(TransferChecks.NonceComparison.AGREE, TransferChecks.compareNonces(first, nonceAt("https://b.example", 7)))
+        assertNull(TransferChecks.nonceDisagreementError(first, nonceAt("https://b.example", 7)))
+    }
+
+    @Test
+    fun `no second endpoint proceeds as before`() {
+        // Second endpoint unreachable, or the chain has one URL
+        val first = nonceAt("https://a.example", 7)
+        assertEquals(TransferChecks.NonceComparison.NO_SECOND_ENDPOINT, TransferChecks.compareNonces(first, null))
+        assertNull(TransferChecks.nonceDisagreementError(first, null))
+    }
+
+    @Test
+    fun `two values from the same endpoint are no cross-check, never agreement`() {
+        // With fallback, the first nonce may come from b; a "second" read from b again proves nothing
+        val first = nonceAt("https://b.example", 7)
+        assertEquals(TransferChecks.NonceComparison.NO_SECOND_ENDPOINT, TransferChecks.compareNonces(first, nonceAt("https://b.example", 7)))
+        assertEquals(TransferChecks.NonceComparison.NO_SECOND_ENDPOINT, TransferChecks.compareNonces(first, nonceAt("https://b.example", 9)))
     }
 
     @Test
     fun `nonces that differ are refused, and shown as their own error`() {
-        val message = TransferChecks.nonceDisagreementError(BigInteger.valueOf(12), BigInteger.valueOf(7))!!
+        val first = nonceAt("https://a.example", 12)
+        val second = nonceAt("https://b.example", 7)
+        assertEquals(TransferChecks.NonceComparison.DISAGREE, TransferChecks.compareNonces(first, second))
+        val message = TransferChecks.nonceDisagreementError(first, second)!!
         assertTrue(message.contains("12") && message.contains("7"))
         assertTrue(message.contains("Nothing was signed"))
         val info = ErrorInfo.fromMessage(message)

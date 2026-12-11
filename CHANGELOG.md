@@ -25,12 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Recipient checks:** the zero address and the built-in token contracts are refused as
   recipients. An address typed with `0X` is now sent correctly instead of being signed as an
   invalid transaction.
-- **Nonce cross-check:** the pending nonce is compared with a second RPC endpoint of the network,
-  when one answers, before preparing and before signing.
+- **Nonce cross-check:** the pending nonce is compared with a second, different RPC endpoint of
+  the network, when one answers, before preparing and before signing.
 - Debug builds no longer log the signed transaction in `Web3Manager`, only its hash.
 
 ### Fixed
 
+- **Fewer "try again" errors on busy public endpoints:** reading balances, the nonce, the gas
+  price and gas estimates now moves on to the network's next RPC endpoint when one fails to answer
+  (for example HTTP 429, too many requests), instead of stopping. Each endpoint is checked for the
+  right chain ID before it is used.
 - **Max for the native currency** now reserves the same fee that Prepare Transfer uses, so Max
   followed by Prepare no longer fails with "Insufficient ETH".
 - **Token after a network switch:** the transfer form now selects the native currency and clears

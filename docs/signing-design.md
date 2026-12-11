@@ -306,12 +306,15 @@ these. The hash, the signature and the encoding of a normal transfer are unchang
   lowercase `0x`: web3j 5.0.2 `Numeric.containsHexPrefix` only recognises a lowercase `x`, so an
   input starting with `0X` was hex-decoded as 21 bytes (`0xff` followed by the address) and
   signed as an invalid `to`.
-- **Nonce from two endpoints** (`TransferChecks.nonceDisagreementError`,
-  `RpcEndpointSelector.selectSecondVerifiedEndpoint`). One endpoint that reports a too-high
-  pending nonce gets a transaction signed that waits until the account reaches that nonce and
-  then executes. Now, at prepare and before signing, a second endpoint that passes the
-  `eth_chainId` check must report the same pending nonce. If no second endpoint answers, the first
-  value is used. Two endpoints that lie together, or a chain with one URL, are not covered.
+- **Nonce from two endpoints** (`TransferChecks.compareNonces`, `nonceDisagreementError`). One
+  endpoint that reports a too-high pending nonce gets a transaction signed that waits until the
+  account reaches that nonce and then executes. Now, at prepare and before signing, another
+  endpoint than the one that answered, which passes the `eth_chainId` check, must report the same
+  pending nonce. Since reads fall back to other endpoints, the first nonce can come from any of
+  them; the second read leaves that endpoint out (`RpcEndpointSelector.fallbackOrder` with
+  `excludeUrl`), and a second value from the same endpoint counts as no second value, never as
+  agreement. If no other endpoint answers, the first value is used. Two endpoints that lie
+  together, or a chain with one URL, are not covered.
 - **Max** (`TransferChecks.maxNativeSendable`). Max reserved `21000 * gasPrice`, while Prepare
   used the estimate plus 20% (25,200 for a plain transfer), so Max followed by Prepare failed the
   funds check whenever the difference exceeded the rounding to 8 decimals. Both now use the same

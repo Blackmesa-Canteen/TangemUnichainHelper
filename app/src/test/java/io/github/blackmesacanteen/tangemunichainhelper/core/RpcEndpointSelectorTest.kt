@@ -1,7 +1,6 @@
 package io.github.blackmesacanteen.tangemunichainhelper.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,53 +26,153 @@ class RpcEndpointSelectorTest {
 
     private val ok: () -> BigInteger = { BigInteger.valueOf(130L) }
 
-    // Second endpoint, for the nonce cross-check
+    // =========================================================================
+    // Read fallback (readWithFallback, fallbackOrder)
+    // =========================================================================
 
-    @Test
-    fun `second endpoint is the next verified one after the first`() {
-        val calls = mutableListOf<String>()
-        val url = RpcEndpointSelector.selectSecondVerifiedEndpoint(
-            chain,
-            "https://a.example",
-            fetcher(mapOf("https://a.example" to ok, "https://b.example" to ok, "https://c.example" to ok), calls)
-        )
-        assertEquals("https://b.example", url)
-        assertEquals(listOf("https://b.example"), calls)
-        // First endpoint was a fallback: the primary is tried as second
-        assertEquals(
-            "https://a.example",
-            RpcEndpointSelector.selectSecondVerifiedEndpoint(
-                chain,
-                "https://b.example",
-                fetcher(mapOf("https://a.example" to ok, "https://b.example" to ok, "https://c.example" to ok))
-            )
-        )
+    private val urls = listOf("https://a.example", "https://b.example", "https://c.example")
+    private val allOk = mapOf("https://a.example" to ok, "https://b.example" to ok, "https://c.example" to ok)
+    private val http429 = IOException("HTTP 429 Too Many Requests")
+
+    /** A read call with one behaviour per URL; records the URLs it was called on. */
+    private fun reader(
+        behaviour: Map<String, () -> String>,
+        calls: MutableList<String>
+    ): (String) -> String = { url ->
+        calls += url
+        behaviour.getValue(url).invoke()
     }
 
     @Test
-    fun `no reachable second endpoint is null, not an error`() {
-        val down: () -> BigInteger = { throw IOException("timeout") }
-        assertNull(
-            RpcEndpointSelector.selectSecondVerifiedEndpoint(
-                chain,
-                "https://a.example",
-                fetcher(mapOf("https://a.example" to ok, "https://b.example" to down, "https://c.example" to down))
-            )
+    fun `read - first endpoint answers, no other is asked`() {
+        val verified = mutableListOf<String>()
+        val called = mutableListOf<String>()
+        val read = RpcEndpointSelector.readWithFallback(
+            chain, urls, fetcher(allOk, verified),
+            reader(mapOf("https://a.example" to { "0x5" }), called)
         )
-        val single = chain.copy(rpcUrls = listOf("https://a.example"))
-        assertNull(RpcEndpointSelector.selectSecondVerifiedEndpoint(single, "https://a.example") { error("not called") })
+        assertEquals(RpcRead("https://a.example", "0x5"), read)
+        assertEquals(listOf("https://a.example"), verified)
+        assertEquals(listOf("https://a.example"), called)
     }
 
     @Test
-    fun `second endpoint on another chain is a hard error`() {
-        assertThrows(ChainIdMismatchException::class.java) {
-            RpcEndpointSelector.selectSecondVerifiedEndpoint(
-                chain,
-                "https://a.example",
-                fetcher(mapOf("https://a.example" to ok, "https://b.example" to { BigInteger.ONE }, "https://c.example" to ok))
+    fun `read - transport failure on the first, second answers`() {
+        // The Sepolia case: eth_gasPrice got HTTP 429 from one public endpoint
+        val verified = mutableListOf<String>()
+        val called = mutableListOf<String>()
+        val read = RpcEndpointSelector.readWithFallback(
+            chain, urls, fetcher(allOk, verified),
+            reader(mapOf("https://a.example" to { throw http429 }, "https://b.example" to { "0x7" }), called)
+        )
+        assertEquals(RpcRead("https://b.example", "0x7"), read)
+        // b was checked with eth_chainId before it was used
+        assertEquals(listOf("https://a.example", "https://b.example"), verified)
+        assertEquals(listOf("https://a.example", "https://b.example"), called)
+    }
+
+    @Test
+    fun `read - an endpoint whose eth_chainId fails is skipped, never used unverified`() {
+        val called = mutableListOf<String>()
+        val read = RpcEndpointSelector.readWithFallback(
+            chain, urls,
+            fetcher(mapOf("https://a.example" to ok, "https://b.example" to down, "https://c.example" to ok)),
+            reader(mapOf("https://a.example" to { throw http429 }, "https://c.example" to { "0x9" }), called)
+        )
+        assertEquals("https://c.example", read.rpcUrl)
+        assertEquals(listOf("https://a.example", "https://c.example"), called)
+    }
+
+    @Test
+    fun `read - a JSON-RPC error is the answer, no other endpoint is asked`() {
+        val called = mutableListOf<String>()
+        val e = assertThrows(JsonRpcErrorException::class.java) {
+            RpcEndpointSelector.readWithFallback(
+                chain, urls, fetcher(allOk),
+                reader(mapOf("https://a.example" to { throw JsonRpcErrorException("Gas estimation error: execution reverted") }), called)
             )
         }
+        assertEquals("Gas estimation error: execution reverted", e.message)
+        assertEquals(listOf("https://a.example"), called)
     }
+
+    @Test
+    fun `read - a chain ID mismatch stops with the mismatch error, also after a fallback`() {
+        val called = mutableListOf<String>()
+        val e = assertThrows(ChainIdMismatchException::class.java) {
+            RpcEndpointSelector.readWithFallback(
+                chain, urls,
+                fetcher(mapOf("https://a.example" to ok, "https://b.example" to { BigInteger.ONE }, "https://c.example" to ok)),
+                reader(mapOf("https://a.example" to { throw http429 }, "https://c.example" to { "0x1" }), called)
+            )
+        }
+        assertEquals("https://b.example", e.rpcUrl)
+        // b was not used, and c was not tried
+        assertEquals(listOf("https://a.example"), called)
+    }
+
+    @Test
+    fun `read - all endpoints fail, the error names each one and keeps the last cause`() {
+        val last = IOException("timeout")
+        val e = assertThrows(RpcUnavailableException::class.java) {
+            RpcEndpointSelector.readWithFallback(
+                chain, urls,
+                fetcher(mapOf("https://a.example" to ok, "https://b.example" to down, "https://c.example" to ok)),
+                reader(mapOf("https://a.example" to { throw http429 }, "https://c.example" to { throw last }), mutableListOf())
+            )
+        }
+        urls.forEach { assertTrue(e.message!!, e.message!!.contains(it)) }
+        assertTrue(e.message!!.contains("429"))
+        assertEquals(last, e.cause)
+    }
+
+    @Test
+    fun `read - single-URL chain has nothing to fall back to`() {
+        val single = chain.copy(rpcUrls = listOf("https://a.example"))
+        val called = mutableListOf<String>()
+        assertThrows(RpcUnavailableException::class.java) {
+            RpcEndpointSelector.readWithFallback(
+                single, single.rpcUrls, fetcher(allOk),
+                reader(mapOf("https://a.example" to { throw http429 }), called)
+            )
+        }
+        assertEquals(listOf("https://a.example"), called)
+        // And no URL at all (a single-URL chain with that URL excluded)
+        assertThrows(RpcUnavailableException::class.java) {
+            RpcEndpointSelector.readWithFallback(single, emptyList(), fetcher(allOk)) { "never" }
+        }
+    }
+
+    @Test
+    fun `fallback order - preferred first, then list order, each endpoint once`() {
+        assertEquals(urls, RpcEndpointSelector.fallbackOrder(urls, "https://a.example"))
+        assertEquals(
+            listOf("https://b.example", "https://a.example", "https://c.example"),
+            RpcEndpointSelector.fallbackOrder(urls, "https://b.example")
+        )
+        // A preferred URL of another chain (after a network switch) is ignored
+        assertEquals(urls, RpcEndpointSelector.fallbackOrder(urls, "https://other.example"))
+        assertEquals(urls, RpcEndpointSelector.fallbackOrder(urls + "https://a.example", null))
+    }
+
+    @Test
+    fun `fallback order - the excluded endpoint is never used, even if preferred`() {
+        // The nonce cross-check: the first nonce came from b (a fallback), so the second read
+        // must not use b, although verifyChain picked a
+        assertEquals(
+            listOf("https://a.example", "https://c.example"),
+            RpcEndpointSelector.fallbackOrder(urls, "https://a.example", excludeUrl = "https://b.example")
+        )
+        assertEquals(
+            listOf("https://a.example", "https://c.example"),
+            RpcEndpointSelector.fallbackOrder(urls, "https://b.example", excludeUrl = "https://b.example")
+        )
+        assertEquals(
+            emptyList<String>(),
+            RpcEndpointSelector.fallbackOrder(listOf("https://a.example"), "https://a.example", "https://a.example")
+        )
+    }
+
     private val down: () -> BigInteger = { throw IOException("connection refused") }
 
     @Test

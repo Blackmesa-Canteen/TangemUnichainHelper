@@ -4,6 +4,7 @@ import io.github.blackmesacanteen.tangemunichainhelper.core.AddressUtils
 import io.github.blackmesacanteen.tangemunichainhelper.core.Chain
 import io.github.blackmesacanteen.tangemunichainhelper.core.ChainRegistry
 import io.github.blackmesacanteen.tangemunichainhelper.core.GasUtils
+import io.github.blackmesacanteen.tangemunichainhelper.core.RpcRead
 import io.github.blackmesacanteen.tangemunichainhelper.core.Token
 import io.github.blackmesacanteen.tangemunichainhelper.core.TokenContractRegistry
 import java.math.BigDecimal
@@ -134,17 +135,42 @@ object TransferChecks {
 
     const val NONCE_DISAGREEMENT_PREFIX = "RPC endpoints disagree"
 
+    /** Result of comparing the pending nonce from two endpoints ([compareNonces]). */
+    enum class NonceComparison {
+        /** Two different endpoints report the same nonce. */
+        AGREE,
+
+        /** Two different endpoints report different nonces: refuse. */
+        DISAGREE,
+
+        /**
+         * No second value from a different endpoint: none answered, the chain has one URL, or the
+         * "second" value came from the same endpoint (which is no cross-check). Proceed, as before.
+         */
+        NO_SECOND_ENDPOINT
+    }
+
     /**
-     * The pending nonce read from the verified endpoint must equal the one from a second endpoint
-     * of the same chain, if a second one answered ([secondNonce] null: unavailable, proceed). A
-     * wrong nonce from one endpoint could leave a signed transaction waiting to execute later.
+     * Compare the pending nonce [first] with [second]. Only values from two different endpoints
+     * can agree or disagree; a second value from [first]'s endpoint counts as no second value.
      */
-    fun nonceDisagreementError(firstNonce: BigInteger, secondNonce: BigInteger?): String? =
-        if (secondNonce == null || secondNonce == firstNonce) {
+    fun compareNonces(first: RpcRead<BigInteger>, second: RpcRead<BigInteger>?): NonceComparison = when {
+        second == null || second.rpcUrl == first.rpcUrl -> NonceComparison.NO_SECOND_ENDPOINT
+        second.value == first.value -> NonceComparison.AGREE
+        else -> NonceComparison.DISAGREE
+    }
+
+    /**
+     * The pending nonce must be the same at a second endpoint of the chain, if a different one
+     * answered ([compareNonces]). A wrong nonce from one endpoint could leave a signed
+     * transaction waiting to execute later.
+     */
+    fun nonceDisagreementError(first: RpcRead<BigInteger>, second: RpcRead<BigInteger>?): String? =
+        if (compareNonces(first, second) != NonceComparison.DISAGREE) {
             null
         } else {
-            "$NONCE_DISAGREEMENT_PREFIX about this account's transaction count ($firstNonce and " +
-                "$secondNonce). Nothing was signed. Try again later."
+            "$NONCE_DISAGREEMENT_PREFIX about this account's transaction count (${first.value} and " +
+                "${second!!.value}). Nothing was signed. Try again later."
         }
 
     const val ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"

@@ -18,7 +18,7 @@ lifecycle = "2.9.4"
 tangemSdk = "873e4db28895b302f8671e0b47e4816349c5b29b"
 web3j = "5.0.2"
 # The Tangem SDK at the commit above declares 1.10.2 and no longer calls FlowKt.asFlow(BroadcastChannel).
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 timber = "5.0.1"
 junit = "4.13.2"
 

@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sepolia could not be selected:** all three built-in Sepolia RPC endpoints had stopped working
   (dRPC dropped it from its free plan, `rpc.sepolia.org` and `rpc2.sepolia.org` are gone). The app
   now uses `rpc.sentio.xyz`, `api.zan.top` and `ethereum-sepolia-public.nodies.app`.
+- **The result of a transfer was shown off screen.** The transaction result and error cards are at
+  the top of the screen, the Sign button far below; the screen now scrolls to the top when either
+  appears.
 
 ### Changed
 

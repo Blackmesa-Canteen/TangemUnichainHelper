@@ -58,6 +58,14 @@ fun MainScreen(viewModel: MainViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
 
+    // The error card and the transaction result are the first items of the list. The Sign button
+    // is far below them, so without this the outcome of a transfer appears off screen.
+    LaunchedEffect(uiState.error, uiState.lastTransactionResult) {
+        if (uiState.error != null || uiState.lastTransactionResult != null) {
+            scrollState.animateScrollTo(0)
+        }
+    }
+
     Scaffold(
         // safeDrawing = system bars + display cutout + IME, so the form stays above the keyboard
         contentWindowInsets = WindowInsets.safeDrawing,

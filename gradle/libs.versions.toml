@@ -3,7 +3,7 @@ agp = "9.5.3"
 # Kept below 2.4.30: CodeQL 2.27.6 (the newest) cannot analyse newer Kotlin ("Kotlin version
 # 2.5.0 is too recent"). Raise it when a CodeQL release supports the newer version; the CodeQL
 # check on the Dependabot PR shows when that is.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 # Held below 1.13.0: the Tangem SDK's NFC sheet reads com.google.android.material.R.attr.editTextStyle
 # (tangem-sdk-android/.../ui/common/NoAutofillTextInputEditText.kt:26 @ 873e4db). Material 1.13.0
 # and later no longer put AppCompat's attributes in their R class, so every scan fails with
@@ -18,7 +18,7 @@ lifecycle = "2.9.4"
 tangemSdk = "873e4db28895b302f8671e0b47e4816349c5b29b"
 web3j = "5.0.2"
 # The Tangem SDK at the commit above declares 1.10.2 and no longer calls FlowKt.asFlow(BroadcastChannel).
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 timber = "5.0.1"
 junit = "4.13.2"
 

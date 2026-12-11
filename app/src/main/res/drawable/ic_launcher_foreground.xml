@@ -4,53 +4,31 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Chain Link - Left Circle -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,54
-            a8,8 0 1,1 0,16
-            a8,8 0 1,1 0,-16
-            M38,58
-            a4,4 0 1,0 0,8
-            a4,4 0 1,0 0,-8"
-        android:fillType="evenOdd"/>
+    <!-- Everything stays inside the adaptive icon safe zone (a circle of radius 33 around 54,54).
+         One colour only: this drawable is also the monochrome (themed icon) layer. -->
 
-    <!-- Chain Link - Right Circle -->
+    <!-- The card, with a "send" arrow cut out of it -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M70,54
-            a8,8 0 1,1 0,16
-            a8,8 0 1,1 0,-16
-            M70,58
-            a4,4 0 1,0 0,8
-            a4,4 0 1,0 0,-8"
-        android:fillType="evenOdd"/>
+        android:fillType="evenOdd"
+        android:pathData="M36,51 h36 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-36 a4,4 0 0 1 -4,-4 v-18 a4,4 0 0 1 4,-4 z
+            M43,62 H57 V57 L66,64 L57,71 V66 H43 Z"/>
 
-    <!-- Chain Link - Connecting Bar -->
+    <!-- NFC waves above the card -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,58 L70,58 L70,66 L38,66 Z"/>
-
-    <!-- Upward Arrow (Rescue/Recovery) -->
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M49.05,44.05 A7,7 0 0 1 58.95,44.05"/>
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,28
-            L64,42
-            L58,42
-            L58,50
-            L50,50
-            L50,42
-            L44,42
-            Z"/>
-
-    <!-- Small accent dots representing nodes/chains -->
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M44.81,39.81 A13,13 0 0 1 63.19,39.81"/>
     <path
-        android:fillColor="#FFFFFF"
-        android:fillAlpha="0.6"
-        android:pathData="M30,74 a2,2 0 1,1 0,0.1"/>
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillAlpha="0.6"
-        android:pathData="M78,74 a2,2 0 1,1 0,0.1"/>
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M40.56,35.56 A19,19 0 0 1 67.44,35.56"/>
 
 </vector>

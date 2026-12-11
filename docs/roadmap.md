@@ -2,13 +2,14 @@
 
 What is planned, in order. Nothing here has a date; the project is maintained in spare time.
 
-## 1. Finish the Tangem SDK upgrade
+## Done in 2.1.0: the Tangem SDK upgrade
 
 **Where things stand.** The app moved from Tangem SDK 3.9.2 (2024) to the JitPack build of
 upstream commit `873e4db` (2026-12-05). The SDK source was read
 for every call the app makes; the evidence is in
-[signing-design.md](signing-design.md#tangem-sdk-upgrade-from-392-to-873e4db). It has not been
-verified with a real card.
+[signing-design.md](signing-design.md#tangem-sdk-upgrade-from-392-to-873e4db). The maintainer
+ran the device test with a real card on 2026-12-11 (Pixel 10a, Android 17, a debug build): scan,
+address, signing check and a Sepolia transfer.
 
 What the upgrade changes:
 
@@ -32,11 +33,7 @@ What the upgrade does not change:
 - **The signature padding bug is still in the SDK** (`Secp256k1.normalize` at `873e4db`), so the
   app keeps its repair ([signing-design.md](signing-design.md#signatures-damaged-by-the-tangem-sdk-are-repaired-carefully)).
 
-**Next step.** Run the [device test checklist](device-test-checklist.md) with a real card,
-including the steps marked for this upgrade, the card signing check and, with test ETH, a Sepolia
-transfer. Only the maintainer can do this.
-
-## After that
+## Next
 
 - **AndroidX and Compose updates.** The Compose BOM, Lifecycle, Activity and Core were held back
   only because of the coroutines pin. The Dependabot ignore rules for them are gone, so Dependabot

@@ -25,15 +25,16 @@ class TangemManager(private val activity: ComponentActivity) {
     private val tangemSdk: TangemSdk = TangemSdk.init(
         activity = activity,
         config = Config().apply {
-            // Offline attestation: the card still proves it holds the private key of the card key
-            // it reports (AttestCardKeyCommand; scanCard rejects a failure, see
-            // CardAttestationCheck), but the SDK no longer asks Tangem's server whether
-            // that key belongs to a card Tangem made. In SDK 3.9.2 that server is hard-coded to
-            // https://verify.tangem.com/ (TangemApi.Companion.BaseUrl.VERIFY), which no longer
-            // resolves, so Normal mode showed "Online attestation failed" on every scan for every
-            // card. Sign does not run attestation in either mode. See docs/signing-design.md.
-            // Revisit on a Tangem SDK upgrade: later SDKs take the server from
-            // Config.tangemApiBaseUrl and verify a certificate chain.
+            // Offline attestation: the card must still prove it holds the private key of the card
+            // key it reports, and a card that fails ends the scan with CardVerificationFailed in
+            // every mode (Tangem SDK 873e4db: AttestCardKeyCommand.kt:84-88,
+            // AttestationTask.kt:59-67). Nothing checks that Tangem made the card: the issuer and
+            // manufacturer signatures are fetched and verified only in Normal and Full mode
+            // (AttestationTask.kt:166-224), from Config.tangemApiBaseUrl, which is empty by
+            // default (Config.kt:91). The app sets no URL and no API key, so Normal mode would
+            // end in the "attested offline" dialog on every scan (TangemApiService.kt:30-32,
+            // AttestationTask.kt:249-259). Sign does not run attestation in any mode.
+            // See docs/signing-design.md, "Card attestation is offline".
             attestationMode = AttestationTask.Mode.Offline
             // Set default derivation paths for Ethereum
             defaultDerivationPaths = mutableMapOf(
@@ -54,22 +55,19 @@ class TangemManager(private val activity: ComponentActivity) {
                 when (result) {
                     is CompletionResult.Success -> {
                         val card = result.data
-
-                        // Offline attestation in SDK 3.9.2 returns a card that failed the card
-                        // key challenge instead of stopping; reject it here.
-                        CardAttestationCheck.rejectionMessage(card.attestation.cardKeyAttestation)?.let { message ->
-                            continuation.resume(Result.failure(Exception(message)))
-                            return@scanCard
-                        }
                         Timber.d("Card scanned successfully. Card ID: ${card.cardId}")
 
-                        // Find Secp256k1 wallet (Ethereum)
-                        val wallet = card.wallets.find { it.curve == EllipticCurve.Secp256k1 }
-
-                        if (wallet == null) {
-                            continuation.resume(Result.failure(Exception("No Ethereum wallet found on card")))
+                        // First secp256k1 wallet with a public key (CardWallet.publicKey is
+                        // nullable since the SDK upgrade); see ScannedCard.
+                        val wallet = ScannedCard.selectEthereumWallet(
+                            wallets = card.wallets,
+                            walletsAccessError = card.assertWalletsAccess()
+                        ).getOrElse { error ->
+                            continuation.resume(Result.failure(error))
                             return@scanCard
                         }
+                        // Non-null: selectEthereumWallet only returns a wallet with a public key.
+                        val masterPublicKey = checkNotNull(wallet.publicKey)
 
                         // Get derived Ethereum key at BIP-44 path
                         val ethPathString = "m/44'/60'/0'/0/0"
@@ -91,13 +89,13 @@ class TangemManager(private val activity: ComponentActivity) {
 
                         Timber.d("✓ Ethereum wallet found")
                         Timber.d("  Address: $ethAddress")
-                        Timber.d("  Master public key: ${Numeric.toHexString(wallet.publicKey)}")
+                        Timber.d("  Master public key: ${Numeric.toHexString(masterPublicKey)}")
                         Timber.d("  Derived public key: ${Numeric.toHexString(derivedKey.publicKey)}")
                         Timber.d("  Derivation path: $ethPathString")
 
                         val cardInfo = CardInfo(
                             cardId = card.cardId,
-                            masterPublicKey = Numeric.toHexString(wallet.publicKey),     // Master key!
+                            masterPublicKey = Numeric.toHexString(masterPublicKey),     // Master key!
                             derivedPublicKey = Numeric.toHexString(derivedKey.publicKey), // Derived key
                             walletAddress = ethAddress,
                             derivationPath = ethPathString
@@ -109,14 +107,9 @@ class TangemManager(private val activity: ComponentActivity) {
                         val error = result.error
                         Timber.e("Card scan failed: ${error.customMessage}")
 
-                        val exception = when (error) {
-                            is TangemSdkError.UserCancelled ->
-                                Exception("User cancelled card scan")
-                            else ->
-                                Exception("Card scan failed: ${error.customMessage}")
-                        }
-
-                        continuation.resume(Result.failure(exception))
+                        // CardVerificationFailed (a failed card key challenge) gets the
+                        // "do not use this card" message; see ScannedCard.scanFailureMessage.
+                        continuation.resume(Result.failure(Exception(ScannedCard.scanFailureMessage(error))))
                     }
                 }
             }

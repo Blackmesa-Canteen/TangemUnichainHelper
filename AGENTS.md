@@ -6,9 +6,10 @@ exactly what you ran and what you did not verify.
 ## 1. Rules
 
 - **The signing path needs evidence.** Do not change `core/TransactionSigner.kt`,
-  `core/TangemManager.kt`, `Web3Manager.getTransactionHashForTangemSigning`, or the sign, encode
-  and broadcast steps of `MainViewModel.executeTransfer` without evidence from the Tangem SDK or
-  web3j source (file and version) and a unit test that fails without the change. Read
+  `core/TangemManager.kt`, `core/ScannedCard.kt`,
+  `Web3Manager.getTransactionHashForTangemSigning`, or the sign, encode and broadcast steps of
+  `MainViewModel.executeTransfer` without evidence from the Tangem SDK or web3j source (file and
+  version) and a unit test that fails without the change. Read
   `docs/signing-design.md` first: every odd-looking part there (64-byte signatures, the recovery
   ID search, key decompression, master key plus derivation path, `v` as a `BigInteger`,
   hand-written RLP, hex data to bytes, the SDK padding repair) was found the hard way.

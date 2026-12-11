@@ -137,14 +137,28 @@ data class ErrorInfo(
                     )
                 }
 
-                // The card failed the local card key check (CardAttestationCheck). Not retryable,
-                // and the generic NFC hint below would be wrong for it.
+                // The Tangem SDK ended the scan because the card failed the card key challenge
+                // (CardVerificationFailed, see ScannedCard.CARD_KEY_FAILED_MESSAGE). Not
+                // retryable, and the generic NFC hint below would be wrong for it.
                 message.contains("could not prove that it holds its own card key") -> {
                     ErrorInfo(
                         type = ErrorType.CARD,
                         title = "Card Rejected",
                         message = message,
                         suggestion = "The card did not pass the card key check. Check it in the official Tangem app.",
+                        isRetryable = false
+                    )
+                }
+
+                // The card itself refuses to use its wallets until it has a backup
+                // (ScannedCard.CARD_NEEDS_BACKUP_MESSAGE). Scanning again does not help.
+                message.contains("requires a backup before its wallets can be used") -> {
+                    ErrorInfo(
+                        type = ErrorType.CARD,
+                        title = "Card Backup Required",
+                        message = message,
+                        suggestion = "This is a rule of the card, not of this app, which stores nothing. " +
+                            "Set up the backup in the official Tangem app, then scan again.",
                         isRetryable = false
                     )
                 }

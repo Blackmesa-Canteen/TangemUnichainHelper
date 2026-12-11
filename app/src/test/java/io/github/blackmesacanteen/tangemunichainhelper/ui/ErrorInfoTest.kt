@@ -265,13 +265,40 @@ class ErrorInfoTest {
 
     @Test
     fun `a card that fails the card key check is shown as rejected and not retryable`() {
-        val message = io.github.blackmesacanteen.tangemunichainhelper.core.CardAttestationCheck
-            .rejectionMessage(com.tangem.operations.attestation.Attestation.Status.Failed)!!
+        // What MainViewModel.scanCard shows when the SDK ends the scan with CardVerificationFailed
+        val message = "Failed to scan card: " +
+            io.github.blackmesacanteen.tangemunichainhelper.core.ScannedCard.scanFailureMessage(
+                com.tangem.common.core.TangemSdkError.CardVerificationFailed()
+            )
         val error = ErrorInfo.fromMessage(message)
 
         assertEquals(ErrorType.CARD, error.type)
         assertEquals("Card Rejected", error.title)
         assertEquals(message, error.message)
         assertFalse(error.isRetryable)
+    }
+
+    @Test
+    fun `a card that requires a backup is not retryable and says the rule is the card's`() {
+        val message = "Failed to scan card: " +
+            io.github.blackmesacanteen.tangemunichainhelper.core.ScannedCard.CARD_NEEDS_BACKUP_MESSAGE
+        val error = ErrorInfo.fromMessage(message)
+
+        assertEquals(ErrorType.CARD, error.type)
+        assertEquals("Card Backup Required", error.title)
+        assertTrue(error.suggestion!!.contains("not of this app"))
+        assertFalse(error.isRetryable)
+    }
+
+    @Test
+    fun `an SDK scan error without a known mapping stays a retryable card error`() {
+        val message = "Failed to scan card: " +
+            io.github.blackmesacanteen.tangemunichainhelper.core.ScannedCard.scanFailureMessage(
+                com.tangem.common.core.TangemSdkError.Busy()
+            )
+        val error = ErrorInfo.fromMessage(message)
+
+        assertEquals("Card Error", error.title)
+        assertTrue(error.isRetryable)
     }
 }

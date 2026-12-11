@@ -9,7 +9,7 @@ kotlin = "2.4.21"
 # and later no longer put AppCompat's attributes in their R class, so every scan fails with
 # NoSuchFieldError. 1.12.0 is the newest version whose R.txt still has it.
 material = "1.12.0"
-composeBom = "2025.11.01"
+composeBom = "2026.12.00"
 activityCompose = "1.11.0"
 lifecycle = "2.9.4"
 # Upstream tangem/tangem-sdk-android, master at 2026-12-05 (tree c157b34c70560896befeb0d7ac5076afe0be8f14,

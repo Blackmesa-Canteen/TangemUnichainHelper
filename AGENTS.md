@@ -85,13 +85,14 @@ human.
   web3j. The maintainer reads the release notes, checks that CI passed, and merges by hand. An
   update of web3j, or one that changes the signing path, needs the evidence in section 1.
 - **Not proposed at all** (`ignore` in `.github/dependabot.yml`), because the Tangem SDK is upgraded
-  by hand, because of what it needs, because of CodeQL, or because of minSdk 26:
+  by hand, because of what it needs, because of CodeQL, compileSdk 37 or minSdk 26:
 
   | Dependency                         | Held below | Reason                                             |
   | ---------------------------------- | ---------- | -------------------------------------------------- |
   | Tangem SDK                         | all        | upgraded by hand only                              |
   | Material Components                | 1.13.0     | Tangem SDK reads an attribute 1.13.0 dropped       |
   | Kotlin (and its Compose plugin)    | 2.4.30     | CodeQL cannot analyse newer Kotlin yet             |
+  | Compose BOM                        | 2026.11.01 | Compose 1.13 requires compileSdk 37.1              |
   | web3j                              | 5.0.3      | Jackson 3, which needs Android SDK 34+             |
 
   kotlinx-coroutines is no longer pinned: the Tangem SDK commit in use declares 1.10.2 and no longer

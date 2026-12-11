@@ -31,6 +31,11 @@ updates:
         versions: ["[2.4.30,)"]
       - dependency-name: "org.jetbrains.kotlin.*"
         versions: ["[2.4.30,)"]
+      # BOM 2026.11.01 maps to Compose 1.13.0, which requires compileSdk 37.1; the project
+      # compiles against 37, so such a PR fails checkDebugAarMetadata. Remove this entry when
+      # compileSdk is raised (a change of the Android target: device test first).
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: ["[2026.11.01,)"]
       # web3j 5.0.3 moved to Jackson 3, which needs Android SDK 34+; minSdk is 26.
       - dependency-name: "org.web3j:*"
         versions: ["[5.0.3,)"]

@@ -3,6 +3,7 @@ package io.github.blackmesacanteen.tangemunichainhelper.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.blackmesacanteen.tangemunichainhelper.core.AddressUtils
+import io.github.blackmesacanteen.tangemunichainhelper.core.BroadcastOutcome
 import io.github.blackmesacanteen.tangemunichainhelper.core.CardInfo
 import io.github.blackmesacanteen.tangemunichainhelper.core.Chain
 import io.github.blackmesacanteen.tangemunichainhelper.core.ChainRegistry
@@ -36,11 +37,22 @@ class MainViewModel : ViewModel() {
     // Store the scanned card info
     private var currentCardInfo: CardInfo? = null
 
+    /** Held while prepareTransfer or executeTransfer runs; see [TransferGuard]. */
+    private val transferGuard = TransferGuard()
+
+    /**
+     * A transaction that may have been sent (broadcast outcome unknown). In memory only; checked
+     * by the next prepareTransfer for the same sender and chain ([UncertainTransfers.decide]).
+     */
+    private var uncertainTransfer: UncertainTransfer? = null
+
     fun initTangemManager(tangemManager: TangemManager) {
         this.tangemManager = tangemManager
     }
 
     fun scanCard() {
+        // A new card must not become the sender of a transfer that is being prepared or signed
+        if (transferGuard.isActive) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
 
@@ -56,6 +68,8 @@ class MainViewModel : ViewModel() {
                                 cardInfo = cardInfo,
                                 signingCheck = null,
                                 signingCheckPassed = false,
+                                // A transfer prepared for the previous card is not valid for this one
+                                transferParams = null,
                                 error = null
                             )
                         }
@@ -150,14 +164,16 @@ class MainViewModel : ViewModel() {
 
     /**
      * Calculate the maximum amount that can be transferred.
-     * For native ETH: balance - estimated gas cost
+     * For native ETH: balance - the fee prepareTransfer will reserve
      * For ERC-20: full token balance (but validates ETH for gas)
      *
      * @param token The token to calculate max for
+     * @param recipientAddress The recipient typed so far; if it is not a valid address, the gas
+     *   is estimated for a transfer to the card's own address
      */
-    suspend fun calculateMaxTransferAmount(token: Token): Result<MaxTransferInfo> {
+    suspend fun calculateMaxTransferAmount(token: Token, recipientAddress: String = ""): Result<MaxTransferInfo> {
         val state = _uiState.value
-        if (state.cardInfo == null) return Result.failure(Exception("Card not scanned"))
+        val cardInfo = state.cardInfo ?: return Result.failure(Exception("Card not scanned"))
 
         return try {
             // Get current gas price
@@ -166,13 +182,27 @@ class MainViewModel : ViewModel() {
                 return Result.failure(Exception("Failed to get gas price"))
             }
 
-            // Use default gas limit for the token type
-            val gasLimit = token.defaultGasLimit
+            // Native: the same estimate and margin prepareTransfer uses (estimateGasForTransfer
+            // plus TransferChecks.resolveGasLimit), so Max followed by Prepare passes the funds
+            // check. The amount does not change the gas of a plain transfer, so 0 is estimated.
+            // ERC-20: the default limit; Max only shows whether the native balance covers it.
+            val gasLimit = when (token) {
+                is Token.Native -> {
+                    val estimateTo = if (AddressUtils.validateAddress(recipientAddress).isValid) {
+                        recipientAddress
+                    } else {
+                        cardInfo.walletAddress
+                    }
+                    val estimate = web3Manager.estimateGasForTransfer(
+                        cardInfo.walletAddress, estimateTo, token, BigInteger.ZERO
+                    )
+                    TransferChecks.resolveGasLimit(token, estimate).getOrElse { return Result.failure(it) }
+                }
+                is Token.ERC20 -> token.defaultGasLimit
+            }
 
-            // Calculate gas cost in ETH
-            val gasCostWei = gasPrice.multiply(gasLimit)
-            val gasCostEth = BigDecimal(gasCostWei)
-                .divide(BigDecimal.TEN.pow(18), 18, RoundingMode.UP)
+            // Calculate gas cost in ETH (rounded up, as in the funds check)
+            val gasCostEth = TransferChecks.gasCostNative(gasPrice, gasLimit)
 
             val ethBalance = state.ethBalance
             val tokenBalance = state.getBalance(token)
@@ -180,7 +210,7 @@ class MainViewModel : ViewModel() {
             when (token) {
                 is Token.Native -> {
                     // For native currency (ETH): return balance minus gas cost
-                    val maxEth = (ethBalance - gasCostEth).coerceAtLeast(BigDecimal.ZERO)
+                    val maxEth = TransferChecks.maxNativeSendable(ethBalance, gasPrice, gasLimit)
                     Result.success(
                         MaxTransferInfo(
                             maxAmount = maxEth,
@@ -229,186 +259,166 @@ class MainViewModel : ViewModel() {
         amount: String,
         token: Token
     ) {
+        // Synchronous: a second tap returns here while the first prepare or a signing runs
+        if (!transferGuard.tryAcquire()) return
         viewModelScope.launch {
-            val cardInfo = currentCardInfo
-            if (cardInfo == null) {
-                _uiState.update { it.copy(error = "Please scan card first") }
-                return@launch
-            }
-
-            _uiState.update { it.copy(isLoading = true, error = null) }
-            val preparedChain = web3Manager.currentChain
-
             try {
-                val fromAddress = cardInfo.walletAddress
+                prepareTransferInFlight(recipientAddress, amount, token)
+            } finally {
+                transferGuard.release()
+            }
+        }
+    }
 
-                // Validate recipient address with EIP-55 checksum support
-                val addressValidation = AddressUtils.validateAddress(recipientAddress)
-                if (!addressValidation.isValid) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = addressValidation.error ?: "Invalid recipient address"
-                        )
-                    }
-                    return@launch
+    private fun failPrepare(message: String) {
+        _uiState.update { it.copy(isLoading = false, error = message) }
+    }
+
+    private suspend fun prepareTransferInFlight(
+        recipientInput: String,
+        amount: String,
+        token: Token
+    ) {
+        val cardInfo = currentCardInfo
+        if (cardInfo == null) {
+            _uiState.update { it.copy(error = "Please scan card first") }
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, error = null) }
+        val preparedChain = web3Manager.currentChain
+
+        try {
+            val fromAddress = cardInfo.walletAddress
+
+            // Valid address (EIP-55 checksum when mixed case), not the zero address, not a known
+            // token contract, not the card's own address. Stored in checksum form with "0x".
+            val recipientAddress = TransferChecks.validateRecipient(recipientInput, fromAddress)
+                .getOrElse { exception ->
+                    failPrepare(exception.message ?: "Invalid recipient address")
+                    return
                 }
 
-                // Prevent sending to self
-                if (recipientAddress.equals(fromAddress, ignoreCase = true)) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Cannot send to your own address"
-                        )
-                    }
-                    return@launch
-                }
-
-                val amountDecimal = try {
-                    BigDecimal(amount)
-                } catch (e: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Invalid amount"
-                        )
-                    }
-                    return@launch
-                }
-
-                if (amountDecimal <= BigDecimal.ZERO) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Amount must be greater than zero"
-                        )
-                    }
-                    return@launch
-                }
-
-                // Exact conversion: refuse amounts with more decimals than the token has
-                // instead of silently sending a truncated amount.
-                val amountInSmallestUnit = try {
-                    token.toSmallestUnit(amountDecimal)
-                } catch (e: IllegalArgumentException) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = e.message ?: "Invalid amount"
-                        )
-                    }
-                    return@launch
-                }
-
-                // Make sure the RPC really serves the configured chain before reading
-                // nonce / gas / balances for this transaction.
-                web3Manager.verifyChain().getOrElse { exception ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = exception.message ?: "Failed to verify network"
-                        )
-                    }
-                    return@launch
-                }
-
-                // Get nonce and gas price
-                val nonceResult = web3Manager.getNonce(fromAddress)
-                val nonce = nonceResult.getOrElse { exception ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Failed to get nonce: ${exception.message}"
-                        )
-                    }
-                    return@launch
-                }
-
-                val gasPriceResult = web3Manager.getGasPrice()
-                val gasPrice = gasPriceResult.getOrElse { exception ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Failed to get gas price: ${exception.message}"
-                        )
-                    }
-                    return@launch
-                }
-
-                // Estimate gas using generic method
-                val gasLimitResult = web3Manager.estimateGasForTransfer(
-                    fromAddress,
-                    recipientAddress,
-                    token,
-                    amountInSmallestUnit
-                )
-
-                val gasLimit = TransferChecks.resolveGasLimit(token, gasLimitResult).getOrElse { exception ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = exception.message ?: "Gas estimation failed"
-                        )
-                    }
-                    return@launch
-                }
-
-                // Validate sufficient balance (amount + fee, or fee + token balance)
-                val fundsError = TransferChecks.insufficientFundsError(
-                    token = token,
-                    amount = amountDecimal,
-                    gasPrice = gasPrice,
-                    gasLimit = gasLimit,
-                    nativeBalance = _uiState.value.ethBalance,
-                    tokenBalance = _uiState.value.getBalance(token),
-                    nativeSymbol = preparedChain.nativeCurrencySymbol
-                )
-                if (fundsError != null) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = fundsError
-                        )
-                    }
-                    return@launch
-                }
-
-                // Nonce, gas price and balances above were read from preparedChain. If the
-                // user switched network meanwhile, they must not be used on the new chain.
-                if (web3Manager.currentChain.chainId != preparedChain.chainId) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "The selected chain changed while preparing the transfer. Please prepare it again."
-                        )
-                    }
-                    return@launch
-                }
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        transferParams = TransferParams(
-                            recipientAddress = recipientAddress,
-                            amount = amountDecimal,
-                            token = token,
-                            gasPrice = gasPrice,
-                            gasLimit = gasLimit,
-                            nonce = nonce,
-                            chain = preparedChain
-                        )
-                    )
-                }
+            val amountDecimal = try {
+                BigDecimal(amount)
             } catch (e: Exception) {
-                Timber.e(e, "Failed to prepare ${token.symbol} transfer")
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        error = "Failed to prepare transfer: ${e.message}"
-                    )
+                failPrepare("Invalid amount")
+                return
+            }
+
+            if (amountDecimal <= BigDecimal.ZERO) {
+                failPrepare("Amount must be greater than zero")
+                return
+            }
+
+            // Exact conversion: refuse amounts with more decimals than the token has
+            // instead of silently sending a truncated amount.
+            val amountInSmallestUnit = try {
+                token.toSmallestUnit(amountDecimal)
+            } catch (e: IllegalArgumentException) {
+                failPrepare(e.message ?: "Invalid amount")
+                return
+            }
+
+            // Make sure the RPC really serves the configured chain before reading
+            // nonce / gas / balances for this transaction.
+            val verifiedUrl = web3Manager.verifyChain().getOrElse { exception ->
+                failPrepare(exception.message ?: "Failed to verify network")
+                return
+            }
+
+            // Get nonce, and the same from a second endpoint of the chain if one answers
+            val nonce = web3Manager.getNonce(fromAddress).getOrElse { exception ->
+                failPrepare("Failed to get nonce: ${exception.message}")
+                return
+            }
+            val secondNonce = web3Manager.getNonceFromSecondEndpoint(fromAddress, verifiedUrl)
+                .getOrElse { exception ->
+                    failPrepare(exception.message ?: "Failed to verify network")
+                    return
+                }
+            TransferChecks.nonceDisagreementError(nonce, secondNonce)?.let { message ->
+                failPrepare(message)
+                return
+            }
+
+            // A transaction from this sender on this chain may have been sent: settle that first
+            uncertainTransfer?.takeIf { it.appliesTo(fromAddress, preparedChain) }?.let { uncertain ->
+                val lookup = web3Manager.lookupTransaction(uncertain.txHash, uncertain.chain)
+                when (val decision = UncertainTransfers.decide(uncertain, lookup, nonce)) {
+                    UncertainTransferDecision.ProceedAndForget -> uncertainTransfer = null
+                    is UncertainTransferDecision.Refuse -> {
+                        if (decision.forget) uncertainTransfer = null
+                        failPrepare(decision.message)
+                        return
+                    }
                 }
             }
+
+            val gasPrice = web3Manager.getGasPrice().getOrElse { exception ->
+                failPrepare("Failed to get gas price: ${exception.message}")
+                return
+            }
+
+            // Estimate gas using generic method
+            val gasLimitResult = web3Manager.estimateGasForTransfer(
+                fromAddress,
+                recipientAddress,
+                token,
+                amountInSmallestUnit
+            )
+
+            val gasLimit = TransferChecks.resolveGasLimit(token, gasLimitResult).getOrElse { exception ->
+                failPrepare(exception.message ?: "Gas estimation failed")
+                return
+            }
+
+            // RPC-supplied gas price and estimate must be within the fixed caps
+            TransferChecks.gasBoundsError(gasPrice, gasLimit, preparedChain)?.let { message ->
+                failPrepare(message)
+                return
+            }
+
+            // Validate sufficient balance (amount + fee, or fee + token balance)
+            val fundsError = TransferChecks.insufficientFundsError(
+                token = token,
+                amount = amountDecimal,
+                gasPrice = gasPrice,
+                gasLimit = gasLimit,
+                nativeBalance = _uiState.value.ethBalance,
+                tokenBalance = _uiState.value.getBalance(token),
+                nativeSymbol = preparedChain.nativeCurrencySymbol
+            )
+            if (fundsError != null) {
+                failPrepare(fundsError)
+                return
+            }
+
+            // Nonce, gas price and balances above were read from preparedChain. If the
+            // user switched network meanwhile, they must not be used on the new chain.
+            if (web3Manager.currentChain.chainId != preparedChain.chainId) {
+                failPrepare("The selected chain changed while preparing the transfer. Please prepare it again.")
+                return
+            }
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    transferParams = TransferParams(
+                        recipientAddress = recipientAddress,
+                        amount = amountDecimal,
+                        token = token,
+                        gasPrice = gasPrice,
+                        gasLimit = gasLimit,
+                        nonce = nonce,
+                        chain = preparedChain,
+                        fromAddress = fromAddress
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to prepare ${token.symbol} transfer")
+            failPrepare("Failed to prepare transfer: ${e.message}")
         }
     }
 
@@ -419,13 +429,20 @@ class MainViewModel : ViewModel() {
     }
 
     /**
-     * Apply edited gas values, after the same funds check prepareTransfer does.
+     * Apply edited gas values, after the gas caps and the same funds check prepareTransfer does.
      *
      * @return true if the edit was applied; false if it was rejected (error is set)
      */
     fun updateGasParams(gasPrice: BigInteger, gasLimit: BigInteger): Boolean {
+        // The transfer being signed was captured already; an edit now would not be what is signed
+        if (transferGuard.isActive) return false
         val state = _uiState.value
         val params = state.transferParams ?: return false
+
+        TransferChecks.gasBoundsError(gasPrice, gasLimit, params.chain)?.let { message ->
+            _uiState.update { it.copy(error = message) }
+            return false
+        }
 
         val fundsError = TransferChecks.insufficientFundsError(
             token = params.token,
@@ -456,204 +473,277 @@ class MainViewModel : ViewModel() {
     }
 
     fun executeTransfer() {
+        // Synchronous: a second tap returns here instead of starting a second signing
+        if (!transferGuard.tryAcquire()) return
         viewModelScope.launch {
-            val cardInfo = _uiState.value.cardInfo
-            val transferParams = _uiState.value.transferParams
-
-            if (cardInfo == null || transferParams == null) {
-                _uiState.update {
-                    it.copy(error = "Missing card info or transfer parameters")
-                }
-                return@launch
-            }
-
-            _uiState.update { it.copy(isLoading = true, error = null) }
-
-            // Precondition: the transfer must have been prepared on the current chain
-            // (nonce, gas price and token contract are chain-specific).
-            if (!transferParams.isValidOn(web3Manager.currentChain)) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        transferParams = null,
-                        error = "The selected chain changed after the transfer was prepared. Please prepare it again."
-                    )
-                }
-                return@launch
-            }
-
-            // Precondition: the RPC must serve the configured chain before anything is signed.
-            web3Manager.verifyChain().getOrElse { exception ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        error = exception.message ?: "Failed to verify network"
-                    )
-                }
-                return@launch
-            }
-
-            // Precondition: the pending nonce must still be the prepared one.
-            val currentNonce = web3Manager.getNonce(cardInfo.walletAddress).getOrElse { exception ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        error = "Failed to get nonce: ${exception.message}"
-                    )
-                }
-                return@launch
-            }
-            TransferChecks.nonceChangedError(transferParams.nonce, currentNonce)?.let { message ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        transferParams = null,
-                        error = message
-                    )
-                }
-                return@launch
-            }
-
-            Timber.d("=== TRANSACTION DETAILS ===")
-            Timber.d("From address (cardInfo): ${cardInfo.walletAddress}")
-            Timber.d("Master public key: ${cardInfo.masterPublicKey}")
-            Timber.d("Derived public key: ${cardInfo.derivedPublicKey}")
-
-            val balanceCheck = web3Manager.getEthBalance(cardInfo.walletAddress)
-            Timber.d("Balance at ${cardInfo.walletAddress}: ${balanceCheck.getOrNull()} ETH")
-
             try {
-                // Create transaction using generic method
-                val rawTransactionResult = web3Manager.createTransferTransaction(
-                    to = transferParams.recipientAddress,
-                    token = transferParams.token,
-                    amount = transferParams.amount,
-                    gasPrice = transferParams.gasPrice,
-                    gasLimit = transferParams.gasLimit,
-                    nonce = transferParams.nonce
+                executeTransferInFlight()
+            } finally {
+                transferGuard.release()
+            }
+        }
+    }
+
+    private suspend fun executeTransferInFlight() {
+        val cardInfo = _uiState.value.cardInfo
+        val transferParams = _uiState.value.transferParams
+
+        if (cardInfo == null || transferParams == null) {
+            _uiState.update {
+                it.copy(error = "Missing card info or transfer parameters")
+            }
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, error = null) }
+
+        // Everything chain-specific comes from the prepared transfer. Web3Manager's current chain
+        // must still be that chain at each step below, or the transfer is dropped.
+        val chain = transferParams.chain
+        fun chainChanged(): Boolean {
+            if (transferParams.isValidOn(web3Manager.currentChain)) return false
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    transferParams = null,
+                    error = "The selected chain changed after the transfer was prepared. Please prepare it again."
                 )
+            }
+            return true
+        }
 
-                val rawTransaction = rawTransactionResult.getOrElse { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Failed to create transaction: ${error.message}"
-                        )
-                    }
-                    return@launch
-                }
+        // Precondition: the transfer must have been prepared on the current chain
+        // (nonce, gas price and token contract are chain-specific).
+        if (chainChanged()) return
 
-                // Step 2: Get the EIP-155 hash for Tangem signing (includes the current chain's ID)
-                val transactionHash = web3Manager.getTransactionHashForTangemSigning(rawTransaction)
+        // Precondition: the scanned card must be the sender the transfer was prepared for.
+        TransferChecks.senderChangedError(transferParams.fromAddress, cardInfo.walletAddress)?.let { message ->
+            _uiState.update { it.copy(isLoading = false, transferParams = null, error = message) }
+            return
+        }
 
-                Timber.d("=== ABOUT TO SIGN ===")
-                Timber.d("Raw transaction nonce: ${rawTransaction.nonce}")
-                Timber.d("Raw transaction gasPrice: ${rawTransaction.gasPrice}")
-                Timber.d("Raw transaction gasLimit: ${rawTransaction.gasLimit}")
-                Timber.d("Raw transaction to: ${rawTransaction.to}")
-                Timber.d("Raw transaction value: ${rawTransaction.value}")
-                Timber.d("Raw transaction data: ${rawTransaction.data}")
-                Timber.d("Transaction hash to sign: ${Numeric.toHexString(transactionHash)}")
-                Timber.d("Transaction hash length: ${transactionHash.size} bytes")
+        // Precondition: gas within the caps (also checked at prepare and on edit).
+        TransferChecks.gasBoundsError(transferParams.gasPrice, transferParams.gasLimit, chain)?.let { message ->
+            _uiState.update { it.copy(isLoading = false, error = message) }
+            return
+        }
 
-                // Step 3: Sign with Tangem (card thinks it's signing Ethereum)
-                val signatureResult = tangemManager?.signTransactionHash(
-                    cardId = cardInfo.cardId,
-                    walletPublicKey = Numeric.hexStringToByteArray(cardInfo.masterPublicKey),
-                    transactionHash = transactionHash,
-                    derivationPath = cardInfo.derivationPath  // With derivation path
+        // Precondition: the RPC must serve the configured chain before anything is signed.
+        val verifiedUrl = web3Manager.verifyChain().getOrElse { exception ->
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    error = exception.message ?: "Failed to verify network"
                 )
+            }
+            return
+        }
 
-                val signature = signatureResult?.getOrElse { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Failed to sign transaction: ${error.message}"
-                        )
-                    }
-                    return@launch
-                } ?: run {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = "Tangem manager not initialized"
-                        )
-                    }
-                    return@launch
-                }
-
-                // Step 4: Find correct recovery ID
-                val (resolvedSignature, recoveryId) = TransactionSigner.resolveSignature(
-                    txHash = transactionHash,
-                    signature = signature,
-                    expectedPublicKey = Numeric.hexStringToByteArray(cardInfo.derivedPublicKey)
+        // Precondition: the pending nonce must still be the prepared one.
+        val currentNonce = web3Manager.getNonce(cardInfo.walletAddress).getOrElse { exception ->
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    error = "Failed to get nonce: ${exception.message}"
                 )
-
-                // Step 5: Encode signed transaction with EIP-155 chain ID
-                val signedTransaction = TransactionSigner.encodeSignedTransaction(
-                    rawTransaction = rawTransaction,
-                    signature = resolvedSignature,
-                    recoveryId = recoveryId,
-                    chainId = web3Manager.currentChain.chainId
+            }
+            return
+        }
+        TransferChecks.nonceChangedError(transferParams.nonce, currentNonce)?.let { message ->
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    transferParams = null,
+                    error = message
                 )
+            }
+            return
+        }
 
-                // Step 6: Broadcast to the current chain
-                val txHashResult = web3Manager.sendSignedTransaction(signedTransaction)
+        // Precondition: a second endpoint, if one answers, reports the same pending nonce.
+        val secondNonce = web3Manager.getNonceFromSecondEndpoint(cardInfo.walletAddress, verifiedUrl)
+            .getOrElse { exception ->
+                _uiState.update { it.copy(isLoading = false, error = exception.message ?: "Failed to verify network") }
+                return
+            }
+        TransferChecks.nonceDisagreementError(currentNonce, secondNonce)?.let { message ->
+            _uiState.update { it.copy(isLoading = false, error = message) }
+            return
+        }
 
-                txHashResult.fold(
-                    onSuccess = { txHash ->
-                        val chain = web3Manager.currentChain
-                        Timber.d("✓ Transaction successful!")
-                        Timber.d("Transaction hash: $txHash")
-                        Timber.d("View on explorer: ${chain.txExplorerUrl(txHash)}")
+        Timber.d("=== TRANSACTION DETAILS ===")
+        Timber.d("From address (cardInfo): ${cardInfo.walletAddress}")
+        Timber.d("Master public key: ${cardInfo.masterPublicKey}")
+        Timber.d("Derived public key: ${cardInfo.derivedPublicKey}")
 
-                        // Calculate gas fee in native currency
-                        val gasFeeWei = transferParams.gasPrice.multiply(transferParams.gasLimit)
-                        val gasFeeEth = BigDecimal(gasFeeWei)
-                            .divide(BigDecimal.TEN.pow(18), 18, RoundingMode.DOWN)
+        val balanceCheck = web3Manager.getEthBalance(cardInfo.walletAddress)
+        Timber.d("Balance at ${cardInfo.walletAddress}: ${balanceCheck.getOrNull()} ETH")
 
-                        val transactionResult = TransactionResult(
-                            txHash = txHash,
-                            amount = transferParams.amount,
-                            tokenSymbol = transferParams.token.symbol,
-                            recipientAddress = transferParams.recipientAddress,
-                            fromAddress = cardInfo.walletAddress,
-                            gasFee = gasFeeEth,
-                            gasPrice = transferParams.gasPrice,
-                            gasLimit = transferParams.gasLimit,
-                            nonce = transferParams.nonce,
-                            networkName = chain.name,
-                            explorerUrl = chain.txExplorerUrl(txHash)
-                        )
+        try {
+            // Immediately before the transaction is built (token contract of the current chain)
+            if (chainChanged()) return
 
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                lastTransactionResult = transactionResult,
-                                transferParams = null,
-                                error = null
-                            )
-                        }
-                        // Reload balances after successful transfer
-                        loadBalances()
-                    },
-                    onFailure = { error ->
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                error = "Failed to send transaction: ${error.message}"
-                            )
-                        }
-                    }
-                )
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to execute transfer")
+            // Create transaction using generic method
+            val rawTransactionResult = web3Manager.createTransferTransaction(
+                to = transferParams.recipientAddress,
+                token = transferParams.token,
+                amount = transferParams.amount,
+                gasPrice = transferParams.gasPrice,
+                gasLimit = transferParams.gasLimit,
+                nonce = transferParams.nonce
+            )
+
+            val rawTransaction = rawTransactionResult.getOrElse { error ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = "Failed to execute transfer: ${e.message}"
+                        error = "Failed to create transaction: ${error.message}"
                     )
                 }
+                return
+            }
+
+            // Immediately before hashing (the hash takes the current chain's ID); building suspended
+            if (chainChanged()) return
+
+            // Step 2: Get the EIP-155 hash for Tangem signing (includes the current chain's ID,
+            // which the check above has just shown to be transferParams.chain's)
+            val transactionHash = web3Manager.getTransactionHashForTangemSigning(rawTransaction)
+
+            Timber.d("=== ABOUT TO SIGN ===")
+            Timber.d("Raw transaction nonce: ${rawTransaction.nonce}")
+            Timber.d("Raw transaction gasPrice: ${rawTransaction.gasPrice}")
+            Timber.d("Raw transaction gasLimit: ${rawTransaction.gasLimit}")
+            Timber.d("Raw transaction to: ${rawTransaction.to}")
+            Timber.d("Raw transaction value: ${rawTransaction.value}")
+            Timber.d("Raw transaction data: ${rawTransaction.data}")
+            Timber.d("Transaction hash to sign: ${Numeric.toHexString(transactionHash)}")
+            Timber.d("Transaction hash length: ${transactionHash.size} bytes")
+
+            // Step 3: Sign with Tangem (card thinks it's signing Ethereum)
+            val signatureResult = tangemManager?.signTransactionHash(
+                cardId = cardInfo.cardId,
+                walletPublicKey = Numeric.hexStringToByteArray(cardInfo.masterPublicKey),
+                transactionHash = transactionHash,
+                derivationPath = cardInfo.derivationPath  // With derivation path
+            )
+
+            val signature = signatureResult?.getOrElse { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = "Failed to sign transaction: ${error.message}"
+                    )
+                }
+                return
+            } ?: run {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = "Tangem manager not initialized"
+                    )
+                }
+                return
+            }
+
+            // Step 4: Find correct recovery ID
+            val (resolvedSignature, recoveryId) = TransactionSigner.resolveSignature(
+                txHash = transactionHash,
+                signature = signature,
+                expectedPublicKey = Numeric.hexStringToByteArray(cardInfo.derivedPublicKey)
+            )
+
+            // Immediately before encoding: the card was tapped meanwhile
+            if (chainChanged()) return
+
+            // Step 5: Encode signed transaction with EIP-155 chain ID of the prepared chain
+            val signedTransaction = TransactionSigner.encodeSignedTransaction(
+                rawTransaction = rawTransaction,
+                signature = resolvedSignature,
+                recoveryId = recoveryId,
+                chainId = chain.chainId
+            )
+
+            // Immediately before broadcast (no suspension since the check above, so this only
+            // repeats it; kept so that a suspending step added in between stays covered)
+            if (chainChanged()) return
+
+            // Step 6: Broadcast to the prepared chain's endpoints
+            when (val outcome = web3Manager.sendSignedTransaction(signedTransaction, chain)) {
+                is BroadcastOutcome.Sent -> {
+                    val txHash = outcome.txHash
+                    Timber.d("✓ Transaction successful!")
+                    Timber.d("Transaction hash: $txHash")
+                    Timber.d("View on explorer: ${chain.txExplorerUrl(txHash)}")
+
+                    // Calculate gas fee in native currency
+                    val gasFeeWei = transferParams.gasPrice.multiply(transferParams.gasLimit)
+                    val gasFeeEth = BigDecimal(gasFeeWei)
+                        .divide(BigDecimal.TEN.pow(18), 18, RoundingMode.DOWN)
+
+                    val transactionResult = TransactionResult(
+                        txHash = txHash,
+                        amount = transferParams.amount,
+                        tokenSymbol = transferParams.token.symbol,
+                        recipientAddress = transferParams.recipientAddress,
+                        fromAddress = cardInfo.walletAddress,
+                        gasFee = gasFeeEth,
+                        gasPrice = transferParams.gasPrice,
+                        gasLimit = transferParams.gasLimit,
+                        nonce = transferParams.nonce,
+                        networkName = chain.name,
+                        explorerUrl = chain.txExplorerUrl(txHash)
+                    )
+
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            lastTransactionResult = transactionResult,
+                            transferParams = null,
+                            error = null
+                        )
+                    }
+                    // Reload balances after successful transfer
+                    loadBalances()
+                }
+                is BroadcastOutcome.Rejected -> {
+                    // Every endpoint refused it and none knows it: nothing was sent
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = "Failed to send transaction: Transaction error: ${outcome.message}"
+                        )
+                    }
+                }
+                is BroadcastOutcome.Unknown -> {
+                    // It may have been sent. Drop the transfer, never suggest sending it again,
+                    // and make the next prepare for this sender and chain check it first.
+                    Timber.w("Broadcast outcome unknown for ${outcome.txHash}: ${outcome.reason}")
+                    uncertainTransfer = UncertainTransfer(
+                        txHash = outcome.txHash,
+                        nonce = transferParams.nonce,
+                        senderAddress = cardInfo.walletAddress,
+                        chain = chain
+                    )
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            transferParams = null,
+                            error = UncertainTransfers.statusUnknownMessage(
+                                outcome.txHash,
+                                chain.txExplorerUrl(outcome.txHash)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to execute transfer")
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    error = "Failed to execute transfer: ${e.message}"
+                )
             }
         }
     }
@@ -667,6 +757,8 @@ class MainViewModel : ViewModel() {
     }
 
     fun cancelTransfer() {
+        // While signing, the transfer has been captured already; cancelling would only hide it
+        if (transferGuard.isActive) return
         _uiState.update { it.copy(transferParams = null) }
     }
 
@@ -773,6 +865,9 @@ class MainViewModel : ViewModel() {
         if (chain.chainId == _uiState.value.selectedChain.chainId) {
             return  // Already on this chain
         }
+        // Never switch under a transfer that is being prepared or signed (the UI also disables
+        // the selector while loading; this does not depend on it)
+        if (transferGuard.isActive) return
 
         Timber.d("Switching chain from ${_uiState.value.selectedChain.name} to ${chain.name}")
 

@@ -138,11 +138,12 @@ fun MainScreen(viewModel: MainViewModel) {
                         availableTokens = uiState.availableTokens,
                         tokenBalances = uiState.tokenBalances,
                         nativeCurrencySymbol = uiState.selectedChain.nativeCurrencySymbol,
+                        chainId = uiState.selectedChain.chainId,
                         onPrepareTransfer = { address, amount, token ->
                             viewModel.prepareTransfer(address, amount, token)
                         },
-                        onCalculateMax = { token ->
-                            viewModel.calculateMaxTransferAmount(token)
+                        onCalculateMax = { token, recipient ->
+                            viewModel.calculateMaxTransferAmount(token, recipient)
                         }
                     )
                 } else {

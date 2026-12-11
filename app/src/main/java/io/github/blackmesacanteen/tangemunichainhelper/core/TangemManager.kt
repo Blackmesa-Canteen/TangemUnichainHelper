@@ -204,7 +204,6 @@ class TangemManager(private val activity: ComponentActivity) {
 
                         val signature = signResponse.signatures[0]
                         Timber.d("Transaction signed successfully")
-                        Timber.d("Signature: ${Numeric.toHexString(signature)}")
 
                         continuation.resume(Result.success(signature))
                     }

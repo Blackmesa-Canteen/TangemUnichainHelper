@@ -1,6 +1,11 @@
 package io.github.blackmesacanteen.tangemunichainhelper.ui
 
+import io.github.blackmesacanteen.tangemunichainhelper.core.AddressUtils
+import io.github.blackmesacanteen.tangemunichainhelper.core.Chain
+import io.github.blackmesacanteen.tangemunichainhelper.core.ChainRegistry
+import io.github.blackmesacanteen.tangemunichainhelper.core.GasUtils
 import io.github.blackmesacanteen.tangemunichainhelper.core.Token
+import io.github.blackmesacanteen.tangemunichainhelper.core.TokenContractRegistry
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
@@ -87,4 +92,102 @@ object TransferChecks {
             "Account state changed since the transfer was prepared: another transaction " +
                 "from this account was sent. Please prepare the transfer again."
         }
+
+    // =========================================================================
+    // Checks added after the review of 2026-12-11 (see docs/signing-design.md, "Checks before signing")
+    // =========================================================================
+
+    /** Highest gas limit the app signs, on every chain. An ERC-20 transfer needs about 65,000. */
+    val MAX_GAS_LIMIT: BigInteger = BigInteger.valueOf(1_000_000)
+
+    const val GAS_PRICE_TOO_HIGH_PREFIX = "Gas price too high"
+    const val GAS_LIMIT_TOO_HIGH_PREFIX = "Gas limit too high"
+
+    /**
+     * Refuses a gas price above [Chain.maxGasPriceWei][io.github.blackmesacanteen.tangemunichainhelper.core.Chain.maxGasPriceWei]
+     * or a gas limit above [MAX_GAS_LIMIT], whether the value came from the RPC or the gas editor.
+     * There is no override: the funds check alone let a hostile RPC or a typo spend the whole
+     * balance as fee.
+     */
+    fun gasBoundsError(gasPrice: BigInteger, gasLimit: BigInteger, chain: Chain): String? = when {
+        gasPrice > chain.maxGasPriceWei ->
+            "$GAS_PRICE_TOO_HIGH_PREFIX: ${GasUtils.weiToGweiString(gasPrice)} Gwei is above this app's " +
+                "limit of ${GasUtils.weiToGweiString(chain.maxGasPriceWei)} Gwei on ${chain.name}. Nothing was signed."
+        gasLimit > MAX_GAS_LIMIT ->
+            "$GAS_LIMIT_TOO_HIGH_PREFIX: $gasLimit is above this app's limit of $MAX_GAS_LIMIT. Nothing was signed."
+        else -> null
+    }
+
+    const val SENDER_CHANGED_PREFIX = "Sender changed"
+
+    /**
+     * The scanned card's address must be the sender the transfer was prepared for (nonce, funds
+     * check). Otherwise another card would pay without a new confirmation.
+     */
+    fun senderChangedError(preparedSender: String, currentSender: String): String? =
+        if (preparedSender.equals(currentSender, ignoreCase = true)) {
+            null
+        } else {
+            "$SENDER_CHANGED_PREFIX: this transfer was prepared for $preparedSender, but the scanned " +
+                "card's address is $currentSender. Nothing was signed. Please prepare the transfer again."
+        }
+
+    const val NONCE_DISAGREEMENT_PREFIX = "RPC endpoints disagree"
+
+    /**
+     * The pending nonce read from the verified endpoint must equal the one from a second endpoint
+     * of the same chain, if a second one answered ([secondNonce] null: unavailable, proceed). A
+     * wrong nonce from one endpoint could leave a signed transaction waiting to execute later.
+     */
+    fun nonceDisagreementError(firstNonce: BigInteger, secondNonce: BigInteger?): String? =
+        if (secondNonce == null || secondNonce == firstNonce) {
+            null
+        } else {
+            "$NONCE_DISAGREEMENT_PREFIX about this account's transaction count ($firstNonce and " +
+                "$secondNonce). Nothing was signed. Try again later."
+        }
+
+    const val ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+
+    /**
+     * Recipient check for prepareTransfer.
+     *
+     * @return the recipient in EIP-55 checksum form (always `0x`-prefixed, so an input with `0X`
+     *   still encodes as a 20-byte `to`), or a failure with a message saying why it is refused
+     */
+    fun validateRecipient(input: String, senderAddress: String): Result<String> {
+        val validation = AddressUtils.validateAddress(input)
+        if (!validation.isValid) {
+            return Result.failure(IllegalArgumentException(validation.error ?: "Invalid recipient address"))
+        }
+        val recipient = validation.checksumAddress ?: AddressUtils.toChecksumAddress(input)
+        if (recipient.equals(ZERO_ADDRESS, ignoreCase = true)) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "The recipient address is the zero address. Funds sent there can never be recovered."
+                )
+            )
+        }
+        TokenContractRegistry.findContractOnAnyChain(recipient)?.let { (symbol, chainId) ->
+            val chainName = ChainRegistry.findByChainId(chainId)?.name ?: "chain ID $chainId"
+            return Result.failure(
+                IllegalArgumentException(
+                    "The recipient address is the $symbol token contract on $chainName. Tokens or " +
+                        "ETH sent to a token contract are usually lost. Use the address of a wallet."
+                )
+            )
+        }
+        if (recipient.equals(senderAddress, ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("Cannot send to your own address"))
+        }
+        return Result.success(recipient)
+    }
+
+    /**
+     * Largest native amount that passes [insufficientFundsError] with this gas price and limit.
+     * "Max" and prepareTransfer must use the same gas limit ([resolveGasLimit] on the same
+     * estimate), or Max followed by Prepare fails the funds check.
+     */
+    fun maxNativeSendable(nativeBalance: BigDecimal, gasPrice: BigInteger, gasLimit: BigInteger): BigDecimal =
+        (nativeBalance - gasCostNative(gasPrice, gasLimit)).coerceAtLeast(BigDecimal.ZERO)
 }

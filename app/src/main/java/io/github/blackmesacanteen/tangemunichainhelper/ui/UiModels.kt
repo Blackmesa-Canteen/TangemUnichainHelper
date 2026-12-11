@@ -60,7 +60,9 @@ data class TransferParams(
     val gasLimit: BigInteger,
     val nonce: BigInteger,
     /** The chain nonce, gas and balances were read from. The transfer is only valid there. */
-    val chain: Chain
+    val chain: Chain,
+    /** The card address the transfer was prepared for (nonce, funds check). Only it may sign. */
+    val fromAddress: String
 ) {
     /** For backward compatibility. */
     val isUsdc: Boolean get() = token.symbol == "USDC"
@@ -125,6 +127,65 @@ data class ErrorInfo(
     companion object {
         fun fromMessage(message: String): ErrorInfo {
             return when {
+                // A signed transaction may have been sent (BroadcastOutcome.Unknown), or a new
+                // prepare cannot tell yet. Never "try again": that could pay twice.
+                message.startsWith(UncertainTransfers.STATUS_UNKNOWN_PREFIX) -> {
+                    ErrorInfo(
+                        type = ErrorType.TRANSACTION,
+                        title = "Transaction Status Unknown",
+                        message = message,
+                        suggestion = "Open the explorer link and check whether the transaction is there " +
+                            "before you send anything again from this account.",
+                        isRetryable = false
+                    )
+                }
+
+                message.startsWith(UncertainTransfers.PREVIOUS_SENT_PREFIX) -> {
+                    ErrorInfo(
+                        type = ErrorType.TRANSACTION,
+                        title = "Previous Transfer Sent",
+                        message = message,
+                        suggestion = "Check the explorer. Prepare a new transfer only if you want to send again.",
+                        isRetryable = false
+                    )
+                }
+
+                // Gas above the fixed caps (TransferChecks.gasBoundsError). Checked before the
+                // generic "gas price" network rule.
+                message.startsWith(TransferChecks.GAS_PRICE_TOO_HIGH_PREFIX) ||
+                message.startsWith(TransferChecks.GAS_LIMIT_TOO_HIGH_PREFIX) -> {
+                    ErrorInfo(
+                        type = ErrorType.VALIDATION,
+                        title = "Fee Too High",
+                        message = message,
+                        suggestion = "The app refuses gas values above a fixed limit, so that a wrong value " +
+                            "from the network or a typo cannot spend your balance as fee.",
+                        isRetryable = false
+                    )
+                }
+
+                // The scanned card is not the prepared sender (TransferChecks.senderChangedError).
+                message.startsWith(TransferChecks.SENDER_CHANGED_PREFIX) -> {
+                    ErrorInfo(
+                        type = ErrorType.TRANSACTION,
+                        title = "Transfer Cancelled",
+                        message = message,
+                        suggestion = "Prepare the transfer again with the card you want to send from.",
+                        isRetryable = false
+                    )
+                }
+
+                // Two endpoints of the chain report different nonces (TransferChecks.nonceDisagreementError).
+                message.startsWith(TransferChecks.NONCE_DISAGREEMENT_PREFIX) -> {
+                    ErrorInfo(
+                        type = ErrorType.NETWORK,
+                        title = "RPC Endpoints Disagree",
+                        message = message,
+                        suggestion = "One RPC endpoint may be out of date or wrong. Nothing was signed.",
+                        isRetryable = true
+                    )
+                }
+
                 // RPC serves a different chain than configured (ChainIdMismatchException).
                 // Checked first so the explicit message is not hidden behind a generic one.
                 message.startsWith("Wrong network:") -> {

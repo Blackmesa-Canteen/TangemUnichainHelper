@@ -2,6 +2,7 @@ package io.github.blackmesacanteen.tangemunichainhelper.core
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.math.BigInteger
 
 /**
  * Unit tests for Chain and ChainRegistry.
@@ -263,6 +264,23 @@ class ChainTest {
     // =========================================================================
     // Edge Cases
     // =========================================================================
+
+    @Test
+    fun `gas price caps per chain`() {
+        val gwei = BigInteger.TEN.pow(9)
+        assertEquals(BigInteger.TEN.multiply(gwei), Chain.Unichain.maxGasPriceWei)
+        assertEquals(BigInteger.valueOf(500).multiply(gwei), Chain.Sepolia.maxGasPriceWei)
+        val custom = Chain.Custom(
+            chainId = 999L,
+            name = "Custom Chain",
+            explorerUrl = "https://example.com",
+            rpcUrls = listOf("https://rpc.example.com")
+        )
+        assertEquals(BigInteger.valueOf(500).multiply(gwei), custom.maxGasPriceWei)
+        assertEquals(gwei, custom.copy(maxGasPriceWei = gwei).maxGasPriceWei)
+        // Every registered chain has a cap above zero
+        assertTrue(ChainRegistry.allChains.all { it.maxGasPriceWei.signum() > 0 })
+    }
 
     @Test
     fun `Chain data objects should be singletons`() {

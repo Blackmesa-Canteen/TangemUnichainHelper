@@ -179,6 +179,41 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
     }
 
     /**
+     * Pending nonce of [address] from a second endpoint of the current chain, other than
+     * [firstUrl] (the URL [verifyChain] returned), for `TransferChecks.nonceDisagreementError`.
+     * The endpoint must pass the same `eth_chainId` check ([RpcEndpointSelector.selectSecondVerifiedEndpoint]).
+     *
+     * @return the nonce; success(null) if no second endpoint answered (or the chain has one URL);
+     *   failure only if a second endpoint reports another chain ID
+     */
+    suspend fun getNonceFromSecondEndpoint(address: String, firstUrl: String): Result<BigInteger?> =
+        withContext(Dispatchers.IO) {
+            val chain = _chain
+            val secondUrl = try {
+                RpcEndpointSelector.selectSecondVerifiedEndpoint(chain, firstUrl) { url -> fetchChainId(url) }
+            } catch (e: ChainIdMismatchException) {
+                Timber.e(e, "Second endpoint serves another chain")
+                return@withContext Result.failure(e)
+            } ?: return@withContext Result.success(null)
+
+            try {
+                val response = clientFor(secondUrl).ethGetTransactionCount(
+                    address,
+                    DefaultBlockParameterName.PENDING
+                ).send()
+                if (response.hasError()) {
+                    Timber.e("Nonce from $secondUrl failed: ${response.error.message}")
+                    return@withContext Result.success(null)
+                }
+                Timber.d("Nonce for $address from second endpoint $secondUrl: ${response.transactionCount}")
+                Result.success(response.transactionCount)
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to get nonce from second endpoint $secondUrl")
+                Result.success(null)
+            }
+        }
+
+    /**
      * Estimate gas for native currency transfer.
      */
     suspend fun estimateGasForNativeTransfer(
@@ -299,46 +334,80 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
     }
 
     /**
-     * Send signed transaction with RPC fallback.
+     * Send a signed transaction to the endpoints of [chain], in order, until one accepts it.
+     *
+     * The hash is computed locally ([BroadcastClassifier.localTxHash]) and is the one returned,
+     * whatever a node answers. If no endpoint accepted it, the endpoints are asked for that hash
+     * ([lookupTransaction]); [BroadcastClassifier.classify] decides between sent, rejected and
+     * unknown. Unknown means it may have been sent and must be checked before sending again.
+     *
+     * [chain] is the chain the transaction was signed for (`TransferParams.chain`); the caller
+     * checks that it is still the selected chain.
      */
-    suspend fun sendSignedTransaction(signedTransaction: ByteArray): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun sendSignedTransaction(
+        signedTransaction: ByteArray,
+        chain: Chain
+    ): BroadcastOutcome = withContext(Dispatchers.IO) {
         val hexValue = Numeric.toHexString(signedTransaction)
-        var lastException: Exception? = null
+        val localHash = BroadcastClassifier.localTxHash(signedTransaction)
+        val answers = mutableListOf<EndpointAnswer>()
 
-        // Try each RPC endpoint
-        for (rpcUrl in _chain.rpcUrls) {
-            try {
-                Timber.d("=== SENDING TRANSACTION ===")
-                Timber.d("To network: ${_chain.name} via $rpcUrl")
-                Timber.d("Chain ID: ${_chain.chainId}")
-                Timber.d("Raw transaction hex: $hexValue")
+        Timber.d("=== SENDING TRANSACTION ===")
+        Timber.d("To network: ${chain.name} (chain ID ${chain.chainId})")
+        Timber.d("Transaction hash (local): $localHash")
 
-                val web3jInstance = Web3j.build(HttpService(rpcUrl))
-                val response: EthSendTransaction = web3jInstance.ethSendRawTransaction(hexValue).send()
-
+        for (rpcUrl in chain.rpcUrls) {
+            val answer = try {
+                val response: EthSendTransaction = clientFor(rpcUrl).ethSendRawTransaction(hexValue).send()
                 if (response.hasError()) {
-                    Timber.e("Network rejected transaction on $rpcUrl!")
-                    Timber.e("Error code: ${response.error.code}")
-                    Timber.e("Error message: ${response.error.message}")
-                    Timber.e("Error data: ${response.error.data}")
-                    lastException = Exception("Transaction error: ${response.error.message}")
-                    continue // Try next RPC
+                    Timber.e("Network rejected transaction on $rpcUrl: ${response.error.code} ${response.error.message}")
+                    EndpointAnswer.RpcError(rpcUrl, response.error.message ?: "error ${response.error.code}")
+                } else {
+                    EndpointAnswer.Accepted(rpcUrl, response.transactionHash)
                 }
-
-                val txHash = response.transactionHash
-                Timber.d("✓ Transaction sent successfully via $rpcUrl!")
-                Timber.d("Transaction hash: $txHash")
-                return@withContext Result.success(txHash)
             } catch (e: Exception) {
                 Timber.e(e, "Failed to send transaction via $rpcUrl")
-                lastException = e
-                // Continue to try next RPC
+                EndpointAnswer.TransportFailure(rpcUrl, e.message ?: e.javaClass.simpleName)
+            }
+            answers += answer
+            if (answer is EndpointAnswer.Accepted) {
+                if (!answer.returnedHash.equals(localHash, ignoreCase = true)) {
+                    Timber.d("$rpcUrl returned hash ${answer.returnedHash}, local hash is $localHash")
+                }
+                Timber.d("✓ Transaction sent via $rpcUrl")
+                break
             }
         }
 
-        // All RPCs failed
-        Timber.e("All RPC endpoints failed for ${_chain.name}")
-        Result.failure(lastException ?: Exception("All RPC endpoints failed"))
+        val lookup = if (BroadcastClassifier.isSentWithoutLookup(answers)) {
+            null
+        } else {
+            lookupTransaction(localHash, chain)
+        }
+        val outcome = BroadcastClassifier.classify(localHash, answers, lookup)
+        Timber.d("Broadcast outcome: $outcome")
+        outcome
+    }
+
+    /**
+     * Ask every endpoint of [chain] for `eth_getTransactionByHash(txHash)`, which also finds
+     * pending transactions. Combined by [BroadcastClassifier.combineLookups].
+     */
+    suspend fun lookupTransaction(txHash: String, chain: Chain): TransactionLookup = withContext(Dispatchers.IO) {
+        val lookups = chain.rpcUrls.map { rpcUrl ->
+            try {
+                val response = clientFor(rpcUrl).ethGetTransactionByHash(txHash).send()
+                when {
+                    response.hasError() -> TransactionLookup.FAILED
+                    response.transaction.isPresent -> TransactionLookup.FOUND
+                    else -> TransactionLookup.NOT_FOUND
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to look up $txHash via $rpcUrl")
+                TransactionLookup.FAILED
+            }
+        }
+        BroadcastClassifier.combineLookups(lookups)
     }
 
     // =========================================================================

@@ -48,8 +48,8 @@ object TransactionSigner {
         val r = signature.copyOfRange(0, 32)
         val s = signature.copyOfRange(32, 64)
 
-        Timber.d("r: ${Numeric.toHexString(r)}")
-        Timber.d("s: ${Numeric.toHexString(s)}")
+        // r, s and the signed transaction are not logged: a signed transaction stays valid until
+        // its nonce is used, and a debug log of a real card would be enough to broadcast it.
 
         // EIP-155 v value calculation:
         // v = chainId * 2 + 35 + recoveryId
@@ -90,7 +90,6 @@ object TransactionSigner {
         val encoded = RlpEncoder.encode(rlpList)
 
         Timber.d("Final signed transaction length: ${encoded.size}")
-        Timber.d("Final signed transaction: ${Numeric.toHexString(encoded)}")
 
         return encoded
     }

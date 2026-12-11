@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import io.github.blackmesacanteen.tangemunichainhelper.core.GasUtils
 import io.github.blackmesacanteen.tangemunichainhelper.core.Token
 import io.github.blackmesacanteen.tangemunichainhelper.ui.MaxTransferInfo
+import io.github.blackmesacanteen.tangemunichainhelper.ui.TransferForm
 import io.github.blackmesacanteen.tangemunichainhelper.ui.TransferParams
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -28,18 +29,23 @@ fun TransferSection(
     availableTokens: List<Token>,
     tokenBalances: Map<String, BigDecimal>,
     nativeCurrencySymbol: String,
+    /** The selected chain. Changing it resets the token to the native currency and clears the amount. */
+    chainId: Long,
     onPrepareTransfer: (String, String, Token) -> Unit,
-    onCalculateMax: suspend (Token) -> Result<MaxTransferInfo>
+    onCalculateMax: suspend (Token, String) -> Result<MaxTransferInfo>
 ) {
     var recipientAddress by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var selectedTokenIndex by remember { mutableStateOf(0) }
+    // Keyed on the chain: after a switch the native currency is shown selected and the amount
+    // is empty, instead of keeping an amount typed for a token the new chain may not have
+    var amount by remember(chainId) { mutableStateOf("") }
+    var selectedTokenIndex by remember(chainId) { mutableStateOf(0) }
     var isCalculatingMax by remember { mutableStateOf(false) }
-    var maxInfo by remember { mutableStateOf<MaxTransferInfo?>(null) }
+    var maxInfo by remember(chainId) { mutableStateOf<MaxTransferInfo?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
-    // Get the currently selected token
-    val selectedToken = availableTokens.getOrNull(selectedTokenIndex) ?: Token.Native
+    // The highlighted chip and the token that is prepared use the same index
+    val tokenIndex = TransferForm.selectedTokenIndex(availableTokens.size, selectedTokenIndex)
+    val selectedToken = availableTokens.getOrNull(tokenIndex) ?: Token.Native
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -60,7 +66,7 @@ fun TransferSection(
                 availableTokens.forEachIndexed { index, token ->
                     val displaySymbol = if (token is Token.Native) nativeCurrencySymbol else token.symbol
                     FilterChip(
-                        selected = selectedTokenIndex == index,
+                        selected = tokenIndex == index,
                         onClick = {
                             selectedTokenIndex = index
                             maxInfo = null // Reset max info when switching tokens
@@ -104,7 +110,7 @@ fun TransferSection(
                         onClick = {
                             coroutineScope.launch {
                                 isCalculatingMax = true
-                                val result = onCalculateMax(selectedToken)
+                                val result = onCalculateMax(selectedToken, recipientAddress)
                                 result.onSuccess { info ->
                                     maxInfo = info
                                     if (info.hasEnoughGas) {
@@ -215,6 +221,7 @@ fun TransferConfirmationSection(
             )
 
             InfoRow("Network", "${transferParams.chain.name} (chain ID ${transferParams.chain.chainId})")
+            InfoRow("From", transferParams.fromAddress)
             InfoRow("To", transferParams.recipientAddress)
             InfoRow(
                 "Amount",
@@ -236,6 +243,7 @@ fun TransferConfirmationSection(
 
                 OutlinedButton(
                     onClick = { editingGas = true },
+                    enabled = !isLoading,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Edit Gas")
@@ -298,6 +306,7 @@ fun TransferConfirmationSection(
                                 editingGas = false
                             }
                         },
+                        enabled = !isLoading,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Update")

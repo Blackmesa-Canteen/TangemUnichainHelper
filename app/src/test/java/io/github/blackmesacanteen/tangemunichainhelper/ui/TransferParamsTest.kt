@@ -20,7 +20,8 @@ class TransferParamsTest {
         gasPrice = BigInteger.valueOf(1_000_000),
         gasLimit = BigInteger.valueOf(65_000),
         nonce = BigInteger.ONE,
-        chain = chain
+        chain = chain,
+        fromAddress = "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
     )
 
     @Test

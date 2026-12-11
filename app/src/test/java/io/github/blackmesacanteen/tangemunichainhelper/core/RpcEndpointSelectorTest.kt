@@ -1,6 +1,7 @@
 package io.github.blackmesacanteen.tangemunichainhelper.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +26,54 @@ class RpcEndpointSelectorTest {
     }
 
     private val ok: () -> BigInteger = { BigInteger.valueOf(130L) }
+
+    // Second endpoint, for the nonce cross-check
+
+    @Test
+    fun `second endpoint is the next verified one after the first`() {
+        val calls = mutableListOf<String>()
+        val url = RpcEndpointSelector.selectSecondVerifiedEndpoint(
+            chain,
+            "https://a.example",
+            fetcher(mapOf("https://a.example" to ok, "https://b.example" to ok, "https://c.example" to ok), calls)
+        )
+        assertEquals("https://b.example", url)
+        assertEquals(listOf("https://b.example"), calls)
+        // First endpoint was a fallback: the primary is tried as second
+        assertEquals(
+            "https://a.example",
+            RpcEndpointSelector.selectSecondVerifiedEndpoint(
+                chain,
+                "https://b.example",
+                fetcher(mapOf("https://a.example" to ok, "https://b.example" to ok, "https://c.example" to ok))
+            )
+        )
+    }
+
+    @Test
+    fun `no reachable second endpoint is null, not an error`() {
+        val down: () -> BigInteger = { throw IOException("timeout") }
+        assertNull(
+            RpcEndpointSelector.selectSecondVerifiedEndpoint(
+                chain,
+                "https://a.example",
+                fetcher(mapOf("https://a.example" to ok, "https://b.example" to down, "https://c.example" to down))
+            )
+        )
+        val single = chain.copy(rpcUrls = listOf("https://a.example"))
+        assertNull(RpcEndpointSelector.selectSecondVerifiedEndpoint(single, "https://a.example") { error("not called") })
+    }
+
+    @Test
+    fun `second endpoint on another chain is a hard error`() {
+        assertThrows(ChainIdMismatchException::class.java) {
+            RpcEndpointSelector.selectSecondVerifiedEndpoint(
+                chain,
+                "https://a.example",
+                fetcher(mapOf("https://a.example" to ok, "https://b.example" to { BigInteger.ONE }, "https://c.example" to ok))
+            )
+        }
+    }
     private val down: () -> BigInteger = { throw IOException("connection refused") }
 
     @Test

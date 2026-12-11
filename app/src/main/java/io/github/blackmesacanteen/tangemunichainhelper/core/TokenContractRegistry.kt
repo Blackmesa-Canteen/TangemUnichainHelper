@@ -154,6 +154,21 @@ object TokenContractRegistry {
     }
 
     /**
+     * Find a token contract with this address on any chain in this registry, ignoring case.
+     * Used to refuse such an address as a recipient: tokens or the native currency sent to a
+     * token contract are usually lost.
+     *
+     * @return the token symbol and the chain ID, or null if the address is no known token contract
+     */
+    fun findContractOnAnyChain(address: String): Pair<String, Long>? {
+        for ((chainId, chainContracts) in contracts) {
+            val symbol = chainContracts.entries.find { it.value.equals(address, ignoreCase = true) }?.key
+            if (symbol != null) return symbol to chainId
+        }
+        return null
+    }
+
+    /**
      * Get all chains that support a specific token.
      *
      * @param token The token to check

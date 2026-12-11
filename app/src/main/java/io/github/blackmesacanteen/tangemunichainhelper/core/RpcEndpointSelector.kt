@@ -63,4 +63,32 @@ object RpcEndpointSelector {
         }
         throw RpcUnavailableException(chain.name, failures)
     }
+
+    /**
+     * Return a second endpoint of [chain], other than [firstUrl], that is reachable and reports
+     * [Chain.chainId], for cross-checking a value read from [firstUrl] (the pending nonce).
+     * Same rules as [selectVerifiedEndpoint], except that no usable second endpoint is not an
+     * error: the result is then null (only one endpoint reachable, or the chain has one URL).
+     *
+     * @throws ChainIdMismatchException if an endpoint answers with another chain ID
+     */
+    fun selectSecondVerifiedEndpoint(
+        chain: Chain,
+        firstUrl: String,
+        fetchChainId: (rpcUrl: String) -> BigInteger
+    ): String? {
+        for (rpcUrl in chain.rpcUrls) {
+            if (rpcUrl == firstUrl) continue
+            val actual = try {
+                fetchChainId(rpcUrl)
+            } catch (e: Exception) {
+                continue
+            }
+            if (actual != BigInteger.valueOf(chain.chainId)) {
+                throw ChainIdMismatchException(rpcUrl, chain.chainId, actual)
+            }
+            return rpcUrl
+        }
+        return null
+    }
 }

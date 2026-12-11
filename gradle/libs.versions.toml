@@ -4,7 +4,11 @@ agp = "9.5.3"
 # 2.5.0 is too recent"). Raise it when a CodeQL release supports the newer version; the CodeQL
 # check on the Dependabot PR shows when that is.
 kotlin = "2.4.21"
-material = "1.14.0"
+# Held below 1.13.0: the Tangem SDK's NFC sheet reads com.google.android.material.R.attr.editTextStyle
+# (tangem-sdk-android/.../ui/common/NoAutofillTextInputEditText.kt:26 @ 873e4db). Material 1.13.0
+# and later no longer put AppCompat's attributes in their R class, so every scan fails with
+# NoSuchFieldError. 1.12.0 is the newest version whose R.txt still has it.
+material = "1.12.0"
 composeBom = "2025.11.01"
 activityCompose = "1.11.0"
 lifecycle = "2.9.4"

@@ -19,8 +19,9 @@ exactly what you ran and what you did not verify.
 - **Never commit secrets.** No keystores (`*.jks`, `*.keystore`), keystore passwords,
   `local.properties`, seed phrases, private keys, card access codes, or logs from a real card.
 - **Do not lift pinned versions on your own.** The Tangem SDK is a JitPack build of one upstream
-  commit, and web3j is held below 5.0.3; the reasons are in `gradle/libs.versions.toml` and
-  `.github/dependabot.yml`. The full list of held versions is in section 5.
+  commit, Material Components is held below 1.13.0 for it, and web3j is held below 5.0.3; the
+  reasons are in `gradle/libs.versions.toml` and `.github/dependabot.yml`. The full list of held
+  versions is in section 5.
 - **Never release on your own.** Do not create, push, move or delete a tag, approve the `release`
   environment, or edit a GitHub release unless the maintainer asks for that exact step (section 6).
 - **Commits:** Conventional Commits (`fix:`, `feat:`, `docs:`, `test:`, `build:`, `ci:`,
@@ -84,11 +85,12 @@ human.
   web3j. The maintainer reads the release notes, checks that CI passed, and merges by hand. An
   update of web3j, or one that changes the signing path, needs the evidence in section 1.
 - **Not proposed at all** (`ignore` in `.github/dependabot.yml`), because the Tangem SDK is upgraded
-  by hand or because of minSdk 26:
+  by hand, because of what it needs, or because of minSdk 26:
 
   | Dependency                         | Held below | Reason                                             |
   | ---------------------------------- | ---------- | -------------------------------------------------- |
   | Tangem SDK                         | all        | upgraded by hand only                              |
+  | Material Components                | 1.13.0     | Tangem SDK reads an attribute 1.13.0 dropped       |
   | web3j                              | 5.0.3      | Jackson 3, which needs Android SDK 34+             |
 
   kotlinx-coroutines is no longer pinned: the Tangem SDK commit in use declares 1.10.2 and no longer

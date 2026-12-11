@@ -20,6 +20,10 @@ updates:
     ignore:
       # Upgraded by hand only: new checksums and a test with a real card (docs/dependency-verification.md).
       - dependency-name: "com.github.Tangem.tangem-sdk-android:*"
+      # The Tangem SDK's NFC sheet needs com.google.android.material.R.attr.editTextStyle, which
+      # Material 1.13.0 removed from its R class; with it every card scan fails.
+      - dependency-name: "com.google.android.material:material"
+        versions: ["[1.13.0,)"]
       # web3j 5.0.3 moved to Jackson 3, which needs Android SDK 34+; minSdk is 26.
       - dependency-name: "org.web3j:*"
         versions: ["[5.0.3,)"]

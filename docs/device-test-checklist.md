@@ -65,8 +65,8 @@ adb logcat | grep -E "AndroidRuntime|NoSuchMethod|NoClassDefFound|InflateExcepti
 
 ## Extra checks for the Tangem SDK upgrade (3.9.2 to `873e4db`)
 
-Run these once on the first build with the new SDK, in addition to the list above. Nothing in
-this section has been done yet. A card that fails the card key check cannot be produced on
+Run these once on the first build with the new SDK, in addition to the list above. The maintainer
+ran them on 2026-12-11 (Pixel 10a, Android 17, a debug build) before 2.1.0, without step 21. A card that fails the card key check cannot be produced on
 purpose, so that path ("Card Rejected", "Do not use it") stays covered only by unit tests.
 
 16. **Scan, address.** Steps 6 to 8 with the new SDK: the sheet looks and behaves as before (the

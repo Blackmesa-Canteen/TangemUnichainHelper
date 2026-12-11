@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-11
+
 ### Security
 
 - **No double payment after an unclear broadcast:** when an RPC endpoint took a transaction and
@@ -51,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tangem SDK:** 3.9.2 → the JitPack build of upstream commit `873e4db` (2026-12-05). The app
   still runs offline card attestation and still cannot tell a genuine Tangem card from a fake one.
   A card that fails the card key check is now refused by the SDK itself, with the same "Do not use
-  it" message as before. Not verified with a real card yet.
+  it" message as before. Scan, signing check and a Sepolia transfer were tested with a real card
+  on a Pixel 10a (Android 17); a card that fails the check cannot be produced on purpose.
 - kotlinx-coroutines 1.8.1 → 1.10.2: the new Tangem SDK no longer needs the old version.
 - Material Components 1.14.0 → 1.12.0: the new Tangem SDK's NFC sheet cannot be shown with
   1.13.0 or later.
@@ -350,7 +353,8 @@ a pre-release from the same code as this release.
 - Access code required for every signature
 - Open source for audit
 
-[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.1...v2.0.0
 [1.2.1]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Blackmesa-Canteen/TangemUnichainHelper/compare/v1.1.2...v1.2.0

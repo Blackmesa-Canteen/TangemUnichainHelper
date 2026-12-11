@@ -88,9 +88,12 @@ sealed class Chain {
         override val nativeCurrencySymbol: String = "ETH"
         override val explorerUrl: String = "https://sepolia.etherscan.io"
         override val rpcUrls: List<String> = listOf(
-            "https://sepolia.drpc.org",
-            "https://rpc.sepolia.org",
-            "https://rpc2.sepolia.org"
+            // Each answered eth_chainId with 0xaa36a7 on 2026-12-11. The earlier list was dead:
+            // sepolia.drpc.org (no longer on dRPC's free plan), rpc.sepolia.org (404) and
+            // rpc2.sepolia.org (timeout).
+            "https://1rpc.io/sepolia",
+            "https://rpc.sentio.xyz/sepolia",
+            "https://api.zan.top/eth-sepolia"
         )
         override val isTestnet: Boolean = true
     }

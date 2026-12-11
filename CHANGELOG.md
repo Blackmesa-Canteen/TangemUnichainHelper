@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the amount, instead of preparing the native currency while no token was shown as selected.
 - **Sepolia could not be selected:** all three built-in Sepolia RPC endpoints had stopped working
   (dRPC dropped it from its free plan, `rpc.sepolia.org` and `rpc2.sepolia.org` are gone). The app
-  now uses `1rpc.io`, `rpc.sentio.xyz` and `api.zan.top`.
+  now uses `rpc.sentio.xyz`, `api.zan.top` and `ethereum-sepolia-public.nodies.app`.
 
 ### Changed
 

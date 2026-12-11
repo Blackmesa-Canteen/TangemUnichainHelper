@@ -99,12 +99,13 @@ sealed class Chain {
         override val nativeCurrencySymbol: String = "ETH"
         override val explorerUrl: String = "https://sepolia.etherscan.io"
         override val rpcUrls: List<String> = listOf(
-            // Each answered eth_chainId with 0xaa36a7 on 2026-12-11. The earlier list was dead:
-            // sepolia.drpc.org (no longer on dRPC's free plan), rpc.sepolia.org (404) and
-            // rpc2.sepolia.org (timeout).
-            "https://1rpc.io/sepolia",
+            // Each answered 8 of 8 eth_chainId / eth_gasPrice requests on 2026-12-11. Not usable:
+            // sepolia.drpc.org (no longer on dRPC's free plan), rpc.sepolia.org (404),
+            // rpc2.sepolia.org (timeout) and 1rpc.io/sepolia (a relay: some requests end at a
+            // rate-limited upstream with 429, or at dRPC with 400).
             "https://rpc.sentio.xyz/sepolia",
-            "https://api.zan.top/eth-sepolia"
+            "https://api.zan.top/eth-sepolia",
+            "https://ethereum-sepolia-public.nodies.app"
         )
         override val isTestnet: Boolean = true
         override val maxGasPriceWei: BigInteger = gwei(500)

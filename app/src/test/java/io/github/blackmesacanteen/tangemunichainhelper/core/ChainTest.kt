@@ -97,8 +97,9 @@ class ChainTest {
 
         assertTrue("Should have a fallback RPC", rpcUrls.size >= 2)
         assertTrue("RPC URLs must be https", rpcUrls.all { it.startsWith("https://") })
-        // Endpoints that stopped serving Sepolia for free (found dead on 2026-12-11)
-        val dead = listOf("sepolia.drpc.org", "rpc.sepolia.org", "rpc2.sepolia.org")
+        // Endpoints that stopped serving Sepolia for free or answer only some requests
+        // (found on 2026-12-11)
+        val dead = listOf("sepolia.drpc.org", "rpc.sepolia.org", "rpc2.sepolia.org", "1rpc.io")
         assertTrue("Dead endpoints must not come back", rpcUrls.none { url -> dead.any { url.contains(it) } })
     }
 

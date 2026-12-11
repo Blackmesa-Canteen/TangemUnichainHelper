@@ -43,8 +43,20 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
 
     @Volatile
     private var _chain: Chain = initialChain
+    /**
+     * The endpoint reads try first: the one [verifyChain] last picked for the current chain.
+     * Reads fall back to the chain's other endpoints ([readWithFallback]) but do not move it, so
+     * the reads of one prepare or execute start at the same endpoint.
+     */
     @Volatile
-    private var web3j: Web3j = clientFor(_chain.primaryRpcUrl)
+    private var preferredUrl: String = _chain.primaryRpcUrl
+
+    /**
+     * Endpoints that reported the expected chain ID, as (chain ID, URL). Cleared by every
+     * [verifyChain], so each prepare, execute and balance load checks again every endpoint it
+     * reads from; a read on another endpoint checks it first ([verifiedChainId]).
+     */
+    private val verifiedEndpoints: MutableSet<Pair<Long, String>> = ConcurrentHashMap.newKeySet()
 
     /** Current chain this manager is connected to */
     val currentChain: Chain get() = _chain
@@ -60,7 +72,7 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
             if (newChain.chainId != _chain.chainId) {
                 Timber.d("Switching from ${_chain.shortName} to ${newChain.shortName}")
                 _chain = newChain
-                web3j = clientFor(newChain.primaryRpcUrl)
+                preferredUrl = newChain.primaryRpcUrl
             }
         }
     }
@@ -73,12 +85,13 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
     // =========================================================================
 
     /**
-     * Verify that an RPC endpoint really serves [currentChain] (`eth_chainId`) and bind all
-     * subsequent reads (balances, nonce, gas price, gas estimates) to that endpoint.
+     * Verify that an RPC endpoint really serves [currentChain] (`eth_chainId`) and make it the
+     * endpoint subsequent reads (balances, nonce, gas price, gas estimates) try first.
      *
      * Endpoints are tried in [Chain.rpcUrls] order; an unreachable endpoint falls through to
      * the next one, a chain-ID mismatch is a hard failure ([ChainIdMismatchException]).
-     * See [RpcEndpointSelector] for the exact rules.
+     * See [RpcEndpointSelector] for the exact rules. Clears the cache of verified endpoints, so
+     * any other endpoint a later read falls back to is checked again first.
      *
      * Must succeed before a transaction is prepared or signed.
      *
@@ -87,12 +100,13 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
     suspend fun verifyChain(): Result<String> = withContext(Dispatchers.IO) {
         val chain = _chain
         try {
-            val rpcUrl = RpcEndpointSelector.selectVerifiedEndpoint(chain) { url -> fetchChainId(url) }
+            verifiedEndpoints.clear()
+            val rpcUrl = RpcEndpointSelector.selectVerifiedEndpoint(chain) { url -> verifiedChainId(chain, url) }
             synchronized(lock) {
                 check(_chain.chainId == chain.chainId) {
                     "Network changed from ${chain.name} to ${_chain.name} during verification"
                 }
-                web3j = clientFor(rpcUrl)
+                preferredUrl = rpcUrl
             }
             Timber.d("Verified ${chain.name} (chain ID ${chain.chainId}) via $rpcUrl")
             Result.success(rpcUrl)
@@ -110,6 +124,43 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
         return response.chainId ?: throw IOException("eth_chainId returned no result")
     }
 
+    /**
+     * `eth_chainId` of [rpcUrl], from the cache if it already reported [chain]'s ID since the last
+     * [verifyChain]. Only a matching answer is cached.
+     */
+    private fun verifiedChainId(chain: Chain, rpcUrl: String): BigInteger {
+        if ((chain.chainId to rpcUrl) in verifiedEndpoints) return BigInteger.valueOf(chain.chainId)
+        val actual = fetchChainId(rpcUrl)
+        if (actual == BigInteger.valueOf(chain.chainId)) verifiedEndpoints += chain.chainId to rpcUrl
+        return actual
+    }
+
+    /**
+     * Run a read call on the current chain with endpoint fallback
+     * ([RpcEndpointSelector.readWithFallback]): [preferredUrl] first, then the chain's other
+     * endpoints in order, each checked with `eth_chainId` before use. [call] throws
+     * [JsonRpcErrorException] for a JSON-RPC error, which is returned without trying others.
+     * Blocking; call it on [Dispatchers.IO].
+     *
+     * @param excludeUrl an endpoint not to use (the nonce cross-check's first endpoint)
+     */
+    private fun <T> readWithFallback(excludeUrl: String? = null, call: (Web3j) -> T): RpcRead<T> {
+        val chain = _chain
+        val urls = RpcEndpointSelector.fallbackOrder(chain.rpcUrls, preferredUrl, excludeUrl)
+        return RpcEndpointSelector.readWithFallback(
+            chain = chain,
+            urls = urls,
+            fetchChainId = { url -> verifiedChainId(chain, url) },
+            call = { url -> call(clientFor(url)) }
+        ).also { read ->
+            if (read.rpcUrl != urls.firstOrNull()) Timber.d("Read answered by fallback endpoint ${read.rpcUrl}")
+        }
+    }
+
+    private fun org.web3j.protocol.core.Response<*>.throwIfError(what: String) {
+        if (hasError()) throw JsonRpcErrorException("$what error: ${error.message}")
+    }
+
     // =========================================================================
     // NATIVE CURRENCY (ETH) METHODS
     // =========================================================================
@@ -119,12 +170,11 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
      */
     suspend fun getNativeBalance(address: String): Result<BigDecimal> = withContext(Dispatchers.IO) {
         try {
-            val ethBalance = web3j.ethGetBalance(
-                address,
-                DefaultBlockParameterName.LATEST
-            ).send()
-
-            val balanceInWei = ethBalance.balance
+            val balanceInWei = readWithFallback { client ->
+                client.ethGetBalance(address, DefaultBlockParameterName.LATEST).send()
+                    .apply { throwIfError("eth_getBalance") }
+                    .balance
+            }.value
             val balanceInEth = Convert.fromWei(balanceInWei.toBigDecimal(), Convert.Unit.ETHER)
 
             Timber.d("${_chain.nativeCurrencySymbol} Balance on ${_chain.shortName}: $balanceInEth")
@@ -151,7 +201,9 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
      */
     suspend fun getGasPrice(): Result<BigInteger> = withContext(Dispatchers.IO) {
         try {
-            val gasPrice = web3j.ethGasPrice().send().gasPrice
+            val gasPrice = readWithFallback { client ->
+                client.ethGasPrice().send().apply { throwIfError("eth_gasPrice") }.gasPrice
+            }.value
             Timber.d("Current gas price on ${_chain.shortName}: $gasPrice wei")
             Result.success(gasPrice)
         } catch (e: Exception) {
@@ -161,22 +213,51 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
     }
 
     /**
-     * Get nonce for an address.
+     * Get the pending nonce for an address, with the endpoint that answered (for the cross-check
+     * in [getNonceFromSecondEndpoint]).
      */
-    suspend fun getNonce(address: String): Result<BigInteger> = withContext(Dispatchers.IO) {
+    suspend fun getNonce(address: String): Result<RpcRead<BigInteger>> = withContext(Dispatchers.IO) {
         try {
-            val nonce = web3j.ethGetTransactionCount(
-                address,
-                DefaultBlockParameterName.PENDING
-            ).send().transactionCount
-
-            Timber.d("Nonce for $address on ${_chain.shortName}: $nonce")
+            val nonce = readPendingNonce(address, excludeUrl = null)
+            Timber.d("Nonce for $address on ${_chain.shortName}: ${nonce.value} (from ${nonce.rpcUrl})")
             Result.success(nonce)
         } catch (e: Exception) {
             Timber.e(e, "Failed to get nonce on ${_chain.shortName}")
             Result.failure(e)
         }
     }
+
+    private fun readPendingNonce(address: String, excludeUrl: String?): RpcRead<BigInteger> =
+        readWithFallback(excludeUrl) { client ->
+            client.ethGetTransactionCount(address, DefaultBlockParameterName.PENDING).send()
+                .apply { throwIfError("eth_getTransactionCount") }
+                .transactionCount
+        }
+
+    /**
+     * Pending nonce of [address] from another endpoint of the current chain than [first.rpcUrl]
+     * (the endpoint that answered [getNonce], which with fallback need not be the one
+     * [verifyChain] picked), for `TransferChecks.nonceDisagreementError`. Same fallback and
+     * `eth_chainId` rules as every read, with [first.rpcUrl] left out.
+     *
+     * @return the nonce and its endpoint; success(null) if no other endpoint answered (or the chain
+     *   has one URL); failure only if an endpoint reports another chain ID
+     */
+    suspend fun getNonceFromSecondEndpoint(address: String, first: RpcRead<BigInteger>): Result<RpcRead<BigInteger>?> =
+        withContext(Dispatchers.IO) {
+            try {
+                val second = readPendingNonce(address, excludeUrl = first.rpcUrl)
+                Timber.d("Nonce for $address from second endpoint ${second.rpcUrl}: ${second.value}")
+                Result.success(second)
+            } catch (e: ChainIdMismatchException) {
+                Timber.e(e, "Second endpoint serves another chain")
+                Result.failure(e)
+            } catch (e: Exception) {
+                // No other endpoint answered, or one answered with a JSON-RPC error
+                Timber.e(e, "No second endpoint for the nonce")
+                Result.success(null)
+            }
+        }
 
     /**
      * Estimate gas for native currency transfer.
@@ -196,13 +277,11 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
                 amount
             )
 
-            val gasEstimate = web3j.ethEstimateGas(transaction).send()
-
-            if (gasEstimate.hasError()) {
-                throw Exception("Gas estimation error: ${gasEstimate.error.message}")
-            }
-
-            val estimatedGas = gasEstimate.amountUsed
+            val estimatedGas = readWithFallback { client ->
+                client.ethEstimateGas(transaction).send()
+                    .apply { throwIfError("Gas estimation") }
+                    .amountUsed
+            }.value
             val bufferedGas = GasUtils.addGasBuffer(estimatedGas)
             Timber.d("Estimated gas for ${_chain.nativeCurrencySymbol} transfer: $estimatedGas (with buffer: $bufferedGas)")
             Result.success(bufferedGas)
@@ -299,46 +378,80 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
     }
 
     /**
-     * Send signed transaction with RPC fallback.
+     * Send a signed transaction to the endpoints of [chain], in order, until one accepts it.
+     *
+     * The hash is computed locally ([BroadcastClassifier.localTxHash]) and is the one returned,
+     * whatever a node answers. If no endpoint accepted it, the endpoints are asked for that hash
+     * ([lookupTransaction]); [BroadcastClassifier.classify] decides between sent, rejected and
+     * unknown. Unknown means it may have been sent and must be checked before sending again.
+     *
+     * [chain] is the chain the transaction was signed for (`TransferParams.chain`); the caller
+     * checks that it is still the selected chain.
      */
-    suspend fun sendSignedTransaction(signedTransaction: ByteArray): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun sendSignedTransaction(
+        signedTransaction: ByteArray,
+        chain: Chain
+    ): BroadcastOutcome = withContext(Dispatchers.IO) {
         val hexValue = Numeric.toHexString(signedTransaction)
-        var lastException: Exception? = null
+        val localHash = BroadcastClassifier.localTxHash(signedTransaction)
+        val answers = mutableListOf<EndpointAnswer>()
 
-        // Try each RPC endpoint
-        for (rpcUrl in _chain.rpcUrls) {
-            try {
-                Timber.d("=== SENDING TRANSACTION ===")
-                Timber.d("To network: ${_chain.name} via $rpcUrl")
-                Timber.d("Chain ID: ${_chain.chainId}")
-                Timber.d("Raw transaction hex: $hexValue")
+        Timber.d("=== SENDING TRANSACTION ===")
+        Timber.d("To network: ${chain.name} (chain ID ${chain.chainId})")
+        Timber.d("Transaction hash (local): $localHash")
 
-                val web3jInstance = Web3j.build(HttpService(rpcUrl))
-                val response: EthSendTransaction = web3jInstance.ethSendRawTransaction(hexValue).send()
-
+        for (rpcUrl in chain.rpcUrls) {
+            val answer = try {
+                val response: EthSendTransaction = clientFor(rpcUrl).ethSendRawTransaction(hexValue).send()
                 if (response.hasError()) {
-                    Timber.e("Network rejected transaction on $rpcUrl!")
-                    Timber.e("Error code: ${response.error.code}")
-                    Timber.e("Error message: ${response.error.message}")
-                    Timber.e("Error data: ${response.error.data}")
-                    lastException = Exception("Transaction error: ${response.error.message}")
-                    continue // Try next RPC
+                    Timber.e("Network rejected transaction on $rpcUrl: ${response.error.code} ${response.error.message}")
+                    EndpointAnswer.RpcError(rpcUrl, response.error.message ?: "error ${response.error.code}")
+                } else {
+                    EndpointAnswer.Accepted(rpcUrl, response.transactionHash)
                 }
-
-                val txHash = response.transactionHash
-                Timber.d("✓ Transaction sent successfully via $rpcUrl!")
-                Timber.d("Transaction hash: $txHash")
-                return@withContext Result.success(txHash)
             } catch (e: Exception) {
                 Timber.e(e, "Failed to send transaction via $rpcUrl")
-                lastException = e
-                // Continue to try next RPC
+                EndpointAnswer.TransportFailure(rpcUrl, e.message ?: e.javaClass.simpleName)
+            }
+            answers += answer
+            if (answer is EndpointAnswer.Accepted) {
+                if (!answer.returnedHash.equals(localHash, ignoreCase = true)) {
+                    Timber.d("$rpcUrl returned hash ${answer.returnedHash}, local hash is $localHash")
+                }
+                Timber.d("✓ Transaction sent via $rpcUrl")
+                break
             }
         }
 
-        // All RPCs failed
-        Timber.e("All RPC endpoints failed for ${_chain.name}")
-        Result.failure(lastException ?: Exception("All RPC endpoints failed"))
+        val lookup = if (BroadcastClassifier.isSentWithoutLookup(answers)) {
+            null
+        } else {
+            lookupTransaction(localHash, chain)
+        }
+        val outcome = BroadcastClassifier.classify(localHash, answers, lookup)
+        Timber.d("Broadcast outcome: $outcome")
+        outcome
+    }
+
+    /**
+     * Ask every endpoint of [chain] for `eth_getTransactionByHash(txHash)`, which also finds
+     * pending transactions. Combined by [BroadcastClassifier.combineLookups].
+     */
+    suspend fun lookupTransaction(txHash: String, chain: Chain): TransactionLookup = withContext(Dispatchers.IO) {
+        val lookups = chain.rpcUrls.map { rpcUrl ->
+            try {
+                val response = clientFor(rpcUrl).ethGetTransactionByHash(txHash).send()
+                when {
+                    response.hasError() -> TransactionLookup.FAILED
+                    response.transaction.isPresent -> TransactionLookup.FOUND
+                    else -> TransactionLookup.NOT_FOUND
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to look up $txHash via $rpcUrl")
+                TransactionLookup.FAILED
+            }
+        }
+        BroadcastClassifier.combineLookups(lookups)
     }
 
     // =========================================================================
@@ -378,21 +491,24 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
 
             val encodedFunction = FunctionEncoder.encode(function)
 
-            val response = web3j.ethCall(
-                Transaction.createEthCallTransaction(
-                    address,
-                    contractAddress,
-                    encodedFunction
-                ),
-                DefaultBlockParameterName.LATEST
-            ).send()
+            val callResult = readWithFallback { client ->
+                val response = client.ethCall(
+                    Transaction.createEthCallTransaction(
+                        address,
+                        contractAddress,
+                        encodedFunction
+                    ),
+                    DefaultBlockParameterName.LATEST
+                ).send()
+                if (response.hasError()) {
+                    throw JsonRpcErrorException("Error calling ${token.symbol} contract: ${response.error.message}")
+                }
+                response.value
+            }.value
 
-            if (response.hasError()) {
-                throw Exception("Error calling ${token.symbol} contract: ${response.error.message}")
-            }
-
+            // Decoded outside the fallback: an empty or odd result is an answer, as before
             val returnValues = FunctionReturnDecoder.decode(
-                response.value,
+                callResult,
                 function.outputParameters
             )
 
@@ -471,13 +587,11 @@ class Web3Manager(initialChain: Chain = ChainRegistry.default) {
                 encodedFunction
             )
 
-            val gasEstimate = web3j.ethEstimateGas(transaction).send()
-
-            if (gasEstimate.hasError()) {
-                throw Exception("Gas estimation error: ${gasEstimate.error.message}")
-            }
-
-            val estimatedGas = gasEstimate.amountUsed
+            val estimatedGas = readWithFallback { client ->
+                client.ethEstimateGas(transaction).send()
+                    .apply { throwIfError("Gas estimation") }
+                    .amountUsed
+            }.value
             val bufferedGas = GasUtils.addGasBuffer(estimatedGas)
             Timber.d("Estimated gas for ${token.symbol} transfer on ${_chain.shortName}: $estimatedGas (with buffer: $bufferedGas)")
             Result.success(bufferedGas)

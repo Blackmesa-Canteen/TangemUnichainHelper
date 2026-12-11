@@ -10,6 +10,21 @@ import org.junit.Test
  */
 class TokenContractRegistryTest {
 
+    @Test
+    fun `findContractOnAnyChain finds every registered contract, ignoring case`() {
+        assertEquals("USDC" to 130L, TokenContractRegistry.findContractOnAnyChain("0x078d782b760474a361dda0af3839290b0ef57ad6"))
+        assertEquals("USDT" to 130L, TokenContractRegistry.findContractOnAnyChain("0x9151434B16B9763660705744891FA906F660ECC5"))
+        assertNull(TokenContractRegistry.findContractOnAnyChain("0x742d35Cc6634C0532925a3b844Bc454e4438f44e"))
+        // Every token on every chain is found
+        ChainRegistry.allChains.forEach { chain ->
+            TokenRegistry.erc20Tokens.forEach { token ->
+                TokenContractRegistry.getContractAddress(token, chain)?.let { address ->
+                    assertEquals(token.symbol to chain.chainId, TokenContractRegistry.findContractOnAnyChain(address))
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // getContractAddress Tests - Unichain
     // =========================================================================

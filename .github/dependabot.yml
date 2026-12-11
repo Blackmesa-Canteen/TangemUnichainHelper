@@ -15,27 +15,15 @@ updates:
       default-days: 7 # let a release age before proposing it; security updates are not delayed
     commit-message:
       prefix: deps
-    # Versions that cannot work with the pinned dependencies: a PR for them would only fail CI
-    # (or, for coroutines, break the first card tap). Revisit this list whenever the Tangem SDK is
-    # upgraded; most entries exist only because Tangem SDK 3.9.2 needs kotlinx-coroutines 1.8.1.
+    # Versions that cannot work here: a PR for them would only fail CI. Revisit this list whenever
+    # the Tangem SDK is upgraded.
     ignore:
       # Upgraded by hand only: new checksums and a test with a real card (docs/dependency-verification.md).
       - dependency-name: "com.github.Tangem.tangem-sdk-android:*"
-      # Strictly 1.8.1: Tangem SDK 3.9.2 calls FlowKt.asFlow(BroadcastChannel), removed in 1.9.0.
-      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-*"
-        versions: ["[1.9.0,)"]
-      # BOM 2025.12.00 maps to Compose 1.10.0, whose runtime requires kotlinx-coroutines 1.9.0.
-      - dependency-name: "androidx.compose:compose-bom"
-        versions: ["[2025.12.00,)"]
-      # lifecycle-runtime 2.10.0 requires kotlinx-coroutines-android 1.9.0.
-      - dependency-name: "androidx.lifecycle:*"
-        versions: ["[2.10.0,)"]
-      # activity 1.12.0 requires kotlinx-coroutines-core 1.9.0.
-      - dependency-name: "androidx.activity:*"
-        versions: ["[1.12.0,)"]
-      # core 1.18.0 requires kotlinx-coroutines-core 1.9.0 (transitive today; guards a direct declaration).
-      - dependency-name: "androidx.core:*"
-        versions: ["[1.18.0,)"]
+      # The Tangem SDK's NFC sheet needs com.google.android.material.R.attr.editTextStyle, which
+      # Material 1.13.0 removed from its R class; with it every card scan fails.
+      - dependency-name: "com.google.android.material:material"
+        versions: ["[1.13.0,)"]
       # web3j 5.0.3 moved to Jackson 3, which needs Android SDK 34+; minSdk is 26.
       - dependency-name: "org.web3j:*"
         versions: ["[5.0.3,)"]

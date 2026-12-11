@@ -98,7 +98,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
 
-    // Tangem SDK (3.9.2 adds support for newer card firmware curves)
+    // Tangem SDK: a JitPack build of an upstream commit (see tangemSdk in libs.versions.toml)
     implementation(libs.tangem.sdk.android)
     implementation(libs.tangem.sdk.core)
 
@@ -106,15 +106,9 @@ dependencies {
     implementation(libs.web3j.core)
     implementation(libs.web3j.crypto)
 
-    // Coroutines: held at 1.8.1 with a strict version (see "coroutines" in libs.versions.toml).
-    // Tangem SDK 3.9.2 (core-3.9.2.jar, CardSession$start$2/3/4, i.e. every scanCard/sign session)
-    // calls kotlinx.coroutines.flow.FlowKt.asFlow(BroadcastChannel). kotlinx-coroutines-core-jvm
-    // 1.8.1 still has that method; 1.9.0 removed it, so with >= 1.9.0 the app builds but throws
-    // NoSuchMethodError on the first card tap. 1.8.1 is what the released app has been resolving
-    // all along (the old 1.6.4 declaration was silently raised by AndroidX). The strict version
-    // makes Gradle fail resolution if any dependency (e.g. Compose >= 1.10, Lifecycle >= 2.10,
-    // Activity >= 1.12, Core >= 1.18) needs >= 1.9.0. Lift it only together with a Tangem SDK
-    // release that no longer references BroadcastChannel.
+    // Coroutines: 1.10.2, the version the Tangem SDK declares. Older SDK builds (3.9.2) called
+    // FlowKt.asFlow(BroadcastChannel), removed in 1.9.0, and needed a strict 1.8.1; the current one
+    // does not.
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
 

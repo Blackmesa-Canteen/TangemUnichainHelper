@@ -2,6 +2,7 @@ package io.github.blackmesacanteen.tangemunichainhelper.core
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.math.BigInteger
 
 /**
  * Unit tests for Chain and ChainRegistry.
@@ -94,7 +95,12 @@ class ChainTest {
     fun `Sepolia should have valid RPC URLs`() {
         val rpcUrls = Chain.Sepolia.rpcUrls
 
-        assertTrue("Should have at least one RPC URL", rpcUrls.isNotEmpty())
+        assertTrue("Should have a fallback RPC", rpcUrls.size >= 2)
+        assertTrue("RPC URLs must be https", rpcUrls.all { it.startsWith("https://") })
+        // Endpoints that stopped serving Sepolia for free or answer only some requests
+        // (found on 2026-12-11)
+        val dead = listOf("sepolia.drpc.org", "rpc.sepolia.org", "rpc2.sepolia.org", "1rpc.io")
+        assertTrue("Dead endpoints must not come back", rpcUrls.none { url -> dead.any { url.contains(it) } })
     }
 
     // =========================================================================
@@ -259,6 +265,23 @@ class ChainTest {
     // =========================================================================
     // Edge Cases
     // =========================================================================
+
+    @Test
+    fun `gas price caps per chain`() {
+        val gwei = BigInteger.TEN.pow(9)
+        assertEquals(BigInteger.TEN.multiply(gwei), Chain.Unichain.maxGasPriceWei)
+        assertEquals(BigInteger.valueOf(500).multiply(gwei), Chain.Sepolia.maxGasPriceWei)
+        val custom = Chain.Custom(
+            chainId = 999L,
+            name = "Custom Chain",
+            explorerUrl = "https://example.com",
+            rpcUrls = listOf("https://rpc.example.com")
+        )
+        assertEquals(BigInteger.valueOf(500).multiply(gwei), custom.maxGasPriceWei)
+        assertEquals(gwei, custom.copy(maxGasPriceWei = gwei).maxGasPriceWei)
+        // Every registered chain has a cap above zero
+        assertTrue(ChainRegistry.allChains.all { it.maxGasPriceWei.signum() > 0 })
+    }
 
     @Test
     fun `Chain data objects should be singletons`() {

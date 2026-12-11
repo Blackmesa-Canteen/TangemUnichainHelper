@@ -48,8 +48,8 @@ object TransactionSigner {
         val r = signature.copyOfRange(0, 32)
         val s = signature.copyOfRange(32, 64)
 
-        Timber.d("r: ${Numeric.toHexString(r)}")
-        Timber.d("s: ${Numeric.toHexString(s)}")
+        // r, s and the signed transaction are not logged: a signed transaction stays valid until
+        // its nonce is used, and a debug log of a real card would be enough to broadcast it.
 
         // EIP-155 v value calculation:
         // v = chainId * 2 + 35 + recoveryId
@@ -90,7 +90,6 @@ object TransactionSigner {
         val encoded = RlpEncoder.encode(rlpList)
 
         Timber.d("Final signed transaction length: ${encoded.size}")
-        Timber.d("Final signed transaction: ${Numeric.toHexString(encoded)}")
 
         return encoded
     }
@@ -219,12 +218,15 @@ object TransactionSigner {
     /**
      * [findRecoveryId] plus a workaround for a Tangem SDK padding bug.
      *
-     * Why this exists: in Tangem SDK 3.9.2, `com.tangem.crypto.Secp256k1.normalize` (called from
+     * Why this exists: `com.tangem.crypto.Secp256k1.normalize` in the Tangem SDK (called from
      * `SignCommand.processSignatures`, on by default via `Config.canonizeSecp256k1Signatures`)
      * turns a high s into x = n - s with `System.arraycopy(x.toByteArray(), 0, signature, 32, len)`.
      * It does not left-pad: when `x.toByteArray()` is shorter than 32 bytes (x < 2^247), the s
      * field becomes x's bytes followed by leftover bytes of the original high s, and no recovery
-     * ID matches. This function can be deleted once the SDK pads correctly.
+     * ID matches. The bug was in 3.9.2 (`tangem-sdk-core/.../crypto/Secp256k1.kt:112-116` @ 9188afc)
+     * and is unchanged in the SDK this app now uses (`Secp256k1.kt:179-183` @ 873e4db, called from
+     * `SignCommand.kt:233-241`); the function was last changed upstream in 2023. Keep this until
+     * an SDK version pads `n - s` to 32 bytes, and check that in its source before removing it.
      *
      * Normal path: identical to [findRecoveryId]; returns the SAME signature array and its ID.
      * Only if no recovery ID matches (and the expected key itself is usable) does it try to undo

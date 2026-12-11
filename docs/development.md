@@ -31,25 +31,24 @@ The Tangem SDK's checksums are verified by Gradle: [dependency-verification.md](
 | Gradle (wrapper)           | 9.9.3              | `distributionSha256Sum` pinned in `gradle-wrapper.properties`            |
 | Android Gradle Plugin      | 9.5.3              | Built-in Kotlin; there is no `kotlin-android` plugin                     |
 | Kotlin                     | 2.4.21             | Also the Compose compiler plugin version; below 2.4.30 for CodeQL        |
-| minSdk / compileSdk / targetSdk | 26 / 37 / 37  | card scan and signing check tested on Android 17 (Pixel 10a)            |
+| minSdk / compileSdk / targetSdk | 26 / 37 / 37  | card scan and signing check tested on Android 17 (Pixel 10a) with Tangem SDK 3.9.2 |
 | Java target                | 21                 | `compileOptions`; web3j 5 needs Java 21                                  |
-| Tangem SDK                 | 3.9.2              | From JitPack; the group `com.github.Tangem` is case-sensitive            |
+| Tangem SDK                 | `873e4db` (commit) | JitPack build of upstream commit `873e4db28895b302f8671e0b47e4816349c5b29b`; the group `com.github.Tangem` is case-sensitive |
 | web3j                      | 5.0.2              | Newest web3j on Jackson 2; later versions need Jackson 3 (Android SDK 34+) |
-| kotlinx-coroutines         | strictly 1.8.1     | See below                                                               |
-| Compose BOM                | 2025.11.01         | Newest BOM compatible with coroutines 1.8.1                              |
-| activity-compose / lifecycle | 1.11.0 / 2.9.4   | Newest releases compatible with coroutines 1.8.1                         |
-| Material Components        | 1.14.0             | Used only by the Tangem SDK's NFC dialog; the app UI is Compose          |
+| kotlinx-coroutines         | 1.10.2             | The version the Tangem SDK is built with; see below                     |
+| Compose BOM                | 2025.11.01         | Not raised with the SDK upgrade; see below                               |
+| activity-compose / lifecycle | 1.11.0 / 2.9.4   | Not raised with the SDK upgrade; see below                               |
+| Material Components        | 1.12.0             | Used only by the Tangem SDK's NFC dialog; held below 1.13.0, see `libs.versions.toml` |
 
 All versions live in `gradle/libs.versions.toml`.
 
-**The coroutines pin.** Tangem SDK 3.9.2 (`CardSession`, used by every scan and sign) calls
-`kotlinx.coroutines.flow.FlowKt.asFlow(BroadcastChannel)`, which kotlinx-coroutines removed in
-1.9.0. With 1.9.0 or newer the app builds and its unit tests pass, but the first card tap throws
-`NoSuchMethodError`. The catalog therefore declares coroutines as `strictly 1.8.1`, and Gradle
-fails resolution when any dependency needs a newer version. This holds Compose below 1.10,
-Lifecycle below 2.10 and Activity below 1.12. Lift the pin only together with a Tangem SDK release
-that no longer references `BroadcastChannel`. The full reasoning is in the comments in
-`app/build.gradle.kts` and `gradle/libs.versions.toml`.
+**Coroutines.** Tangem SDK 3.9.2 called `kotlinx.coroutines.flow.FlowKt.asFlow(BroadcastChannel)`,
+which kotlinx-coroutines removed in 1.9.0, so the app held coroutines at strictly 1.8.1, and that
+held Compose below 1.10, Lifecycle below 2.10 and Activity below 1.12. The Tangem SDK build the
+app uses now (`873e4db`) no longer uses `BroadcastChannel` and is itself built with coroutines
+1.10.2 ([signing-design.md](signing-design.md#tangem-sdk-upgrade-from-392-to-873e4db)), so the pin
+is gone. The AndroidX and Compose versions above were not raised in the same change; Dependabot
+no longer ignores them and proposes them like any other update ([roadmap](roadmap.md)).
 
 ## Layout
 
@@ -68,6 +67,7 @@ tests mirror that path under `app/src/test/`.
 | `core/RpcEndpointSelector.kt`     | Pure rules for picking an RPC endpoint that reports the expected chain ID                  |
 | `core/Web3Manager.kt`             | JSON-RPC through web3j: chain check, balances, nonce, gas, transaction building, signing hash, broadcast |
 | `core/TangemManager.kt`           | Tangem SDK: scan, derived key and address, sign a hash                                     |
+| `core/ScannedCard.kt`             | Pure scan decisions: which wallet's key to use, the message for a failed scan              |
 | `core/TransactionSigner.kt`       | Recovery ID, SDK padding repair, key decompression, RLP encoding of the signed transaction |
 | `core/SigningCheck.kt`            | Signing check: fixed test message, EIP-191 hash, 65-byte signature, address recovery        |
 | `ui/MainViewModel.kt`             | State and the scan, balance, prepare, sign-and-send and signing check steps                |
@@ -79,62 +79,119 @@ tests mirror that path under `app/src/test/`.
 
 **Scan** (`TangemManager.scanCard`). The SDK is initialised with `defaultDerivationPaths` set to
 `m/44'/60'/0'/0/0` for secp256k1, so the scan returns the derived key. The app takes the first
-secp256k1 wallet on the card, computes the address from the derived public key (decompressed if
-it is 33 bytes), and keeps the card ID, the wallet's master public key, the derived public key
-and the path. Balances are loaded after an `eth_chainId` check, and dropped if the user switched
-networks while they were loading.
+secp256k1 wallet on the card that has a public key (`ScannedCard.selectEthereumWallet`), computes
+the address from the derived public key (decompressed if it is 33 bytes), and keeps the card ID,
+the wallet's master public key, the derived public key and the path. A card that fails the card key
+challenge never gets this far: the SDK ends the scan, and the app shows "Card Rejected"
+([signing-design.md](signing-design.md#card-attestation-is-offline)). A card that requires a backup
+and has none (firmware 8.59 or later) is refused with "Card Backup Required"; that is the card's
+rule, and the app stores nothing. Balances are loaded after an `eth_chainId` check, and dropped if the user switched
+networks while they were loading. A successful scan clears a prepared transfer, and a scan cannot
+start while a transfer is being prepared or signed.
 
-**Prepare** (`MainViewModel.prepareTransfer`), in this order; any failure stops with a message:
+**Prepare** (`MainViewModel.prepareTransfer`), in this order; any failure stops with a message.
+A second tap while a transfer is being prepared or signed does nothing (`TransferGuard`).
 
-1. The recipient must be a valid address (`0x`, 40 hex digits, EIP-55 checksum when the input
-   has mixed case) and not the card's own address.
+1. The recipient (`TransferChecks.validateRecipient`) must be a valid address (`0x` or `0X`, 40
+   hex digits, EIP-55 checksum when the input has mixed case), not the zero address, not a token
+   contract in `TokenContractRegistry` on any chain, and not the card's own address. It is kept
+   in EIP-55 form with a lowercase `0x`.
 2. The amount must be a number above zero, and is converted to the smallest unit exactly:
    more decimals than the token has (for example `1.2345678` USDC) is an error, not a rounding.
 3. `Web3Manager.verifyChain` asks each URL in `Chain.rpcUrls`, in order, for `eth_chainId`. An
    unreachable endpoint falls through to the next; a different chain ID is a hard error and the
-   remaining URLs are not tried. Later reads use the endpoint that passed.
-4. Pending nonce, `eth_gasPrice`, and a gas estimate plus 20%. If the estimate fails, a native
-   transfer uses 21000; an ERC-20 transfer stops, because a failed estimate usually means the
-   transfer would revert.
-5. Funds check (`TransferChecks.insufficientFundsError`): amount plus fee within the native
+   remaining URLs are not tried. Later reads try the endpoint that passed first (see "RPC reads"
+   below).
+4. Pending nonce, and the pending nonce from another endpoint of the chain than the one that
+   answered (`Web3Manager.getNonceFromSecondEndpoint`). If two different endpoints answer with
+   different values, preparation stops (`TransferChecks.compareNonces`,
+   `nonceDisagreementError`); if no other endpoint answers, the first value is used. A second
+   value from the same endpoint never counts as agreement.
+5. If an earlier broadcast from this card on this chain ended with an unknown outcome, its hash is
+   looked up first (`UncertainTransfers.decide`): found means it was sent, so this transfer is not
+   prepared; not found with the same pending nonce means it was dropped, and preparation goes on;
+   anything else stops with "Transaction status unknown".
+6. `eth_gasPrice`, and a gas estimate plus 20%. If the estimate fails, a native transfer uses
+   21000; an ERC-20 transfer stops, because a failed estimate usually means the transfer would
+   revert.
+7. Gas caps (`TransferChecks.gasBoundsError`): the gas price must not exceed
+   `Chain.maxGasPriceWei` (10 Gwei on Unichain, 500 Gwei on Sepolia) and the gas limit must not
+   exceed 1,000,000. There is no override.
+8. Funds check (`TransferChecks.insufficientFundsError`): amount plus fee within the native
    balance, or, for a token, fee within the native balance and amount within the token balance.
-6. If the selected network changed during these steps, the result is discarded.
+9. If the selected network changed during these steps, the result is discarded.
 
-The result is a `TransferParams` that records the chain it was prepared on. The confirmation
-shows the network and chain ID, the recipient, the amount and the gas. Edited gas values are
-parsed exactly (gas price in Gwei with at most 9 decimals, above zero; gas limit a whole number,
-at least 21000) and pass the same funds check before they replace the old ones. The network
-selector is disabled while a transfer is being prepared or signed, and switching networks
-clears a prepared transfer.
+The result is a `TransferParams` that records the chain it was prepared on and the card address
+it was prepared for. The confirmation shows the network and chain ID, the sender (From), the
+recipient, the amount and the gas. Edited gas values are parsed exactly (gas price in Gwei with
+at most 9 decimals, above zero; gas limit a whole number, at least 21000) and pass the same gas
+caps and funds check before they replace the old ones; they cannot be edited while the transfer
+is being signed. The network selector is disabled while a transfer is being prepared or signed,
+`selectChain` refuses while one is in flight, and switching networks clears a prepared transfer.
+After a network switch the transfer form selects the native currency and clears the amount.
 
-**Sign and send** (`MainViewModel.executeTransfer`):
+**RPC reads** (`Web3Manager.readWithFallback`, rules in `RpcEndpointSelector.readWithFallback`).
+`eth_getBalance`, `eth_gasPrice`, `eth_getTransactionCount`, `eth_estimateGas` and the ERC-20
+`eth_call` first ask the endpoint `verifyChain` picked, then the chain's other endpoints in list
+order (`RpcEndpointSelector.fallbackOrder`), each at most once and without delays. An endpoint is
+used only after it reported the chain's ID; the result is cached until the next `verifyChain`,
+which every balance load, prepare and execute starts with. A different chain ID is the hard
+"Wrong network" error. A transport failure (connection failure, timeout, HTTP error such as 429,
+unreadable reply) moves on to the next endpoint; a JSON-RPC error in a readable reply (for
+example a reverted gas estimate) is the answer and is not asked elsewhere. If every endpoint
+fails, the error names each one. A fallback does not change which endpoint the next read tries
+first. Broadcast and the transaction lookup ask every endpoint themselves (below).
+
+**Max** (`MainViewModel.calculateMaxTransferAmount`). For the native currency it reserves the fee
+that Prepare will use: the same gas estimate (to the recipient typed so far, or to the card's own
+address if none is valid yet) with the same 20% margin, and `TransferChecks.maxNativeSendable`.
+If the gas price rises between Max and Prepare, Prepare can still refuse the amount.
+
+**Sign and send** (`MainViewModel.executeTransfer`). A second tap does nothing while it runs.
+Everything chain-specific comes from `TransferParams.chain`.
 
 1. `TransferParams.isValidOn` must match the current chain, else the transfer is dropped.
-2. `verifyChain` again.
-3. The pending nonce is read again; if it changed (another transaction was sent from the
-   account), the transfer is dropped and must be prepared again.
-4. The unsigned legacy transaction is built: `RawTransaction.createEtherTransaction` for the
-   native currency, or a call of `transfer(address,uint256)` on the token contract with value 0.
-5. The signing hash is `keccak256(rlp(nonce, gasPrice, gasLimit, to, value, data, chainId, 0, 0))`
+2. The scanned card's address must be the prepared sender (`TransferChecks.senderChangedError`),
+   else the transfer is dropped.
+3. The gas caps again.
+4. `verifyChain` again.
+5. The pending nonce is read again; if it changed (another transaction was sent from the
+   account), the transfer is dropped and must be prepared again. Another endpoint's nonce must
+   agree, as in Prepare.
+6. The current chain is checked again, then the unsigned legacy transaction is built:
+   `RawTransaction.createEtherTransaction` for the native currency, or a call of
+   `transfer(address,uint256)` on the token contract with value 0.
+7. The current chain is checked again, then the signing hash is
+   `keccak256(rlp(nonce, gasPrice, gasLimit, to, value, data, chainId, 0, 0))`
    (`TransactionEncoder.encode(rawTransaction, chainId)` and `Hash.sha3`).
-6. `TangemManager.signTransactionHash` sends that hash to the card with the wallet's master
+8. `TangemManager.signTransactionHash` sends that hash to the card with the wallet's master
    public key and the derivation path. The card returns 64 bytes, `r || s`.
-7. `TransactionSigner.resolveSignature` finds the recovery ID that recovers the card's derived
+9. `TransactionSigner.resolveSignature` finds the recovery ID that recovers the card's derived
    public key, and repairs signatures damaged by the SDK padding bug (below). If no recovery ID
    matches, nothing is sent.
-8. `TransactionSigner.encodeSignedTransaction` writes the RLP list with
-   `v = chainId * 2 + 35 + recoveryId`.
-9. `Web3Manager.sendSignedTransaction` calls `eth_sendRawTransaction` on each URL in
-   `Chain.rpcUrls` until one accepts it. The signed transaction is only valid on its chain, so
-   this step does not repeat the chain ID check.
+10. The current chain is checked again, then `TransactionSigner.encodeSignedTransaction` writes
+    the RLP list with `v = chainId * 2 + 35 + recoveryId`, using `TransferParams.chain.chainId`.
+11. `Web3Manager.sendSignedTransaction` calls `eth_sendRawTransaction` on each URL of
+    `TransferParams.chain` until one accepts it. The signed transaction is only valid on its
+    chain, so this step does not repeat the chain ID check. The transaction hash is computed on
+    the phone. If no endpoint accepted it, every endpoint is asked for that hash
+    (`eth_getTransactionByHash`). `BroadcastClassifier.classify` then decides:
+    - sent: an endpoint accepted it or answered that it already has it, or the lookup found it;
+    - rejected: every endpoint answered with an error, none failed to answer, and the lookup found
+      nothing. Nothing was sent; the transfer stays on screen;
+    - unknown: an endpoint did not answer (timeout, connection failure) and the lookup did not
+      find it, or the lookup failed. The transfer is dropped, the error card shows the hash and
+      the explorer link and says to check it before sending again, and the next Prepare for the
+      same card and chain checks that hash first (step 5 above). This is kept in memory only.
 
-**The SDK padding workaround.** In Tangem SDK 3.9.2, `Secp256k1.normalize` (on by default via
+**The SDK padding workaround.** In the Tangem SDK (3.9.2 and still at `873e4db`), `Secp256k1.normalize` (on by default via
 `Config.canonizeSecp256k1Signatures`) turns a high `s` into `n - s` with `System.arraycopy` and
 no left padding. When `n - s` is shorter than 32 bytes (about 1 in 256 high-S signatures), the
 `s` field ends up as those bytes followed by leftovers of the original `s`, and no recovery ID
 matches. `resolveSignature` first tries the signature unchanged. Only if that fails, and the
 card's key itself is usable, it rebuilds the candidates that bug could have produced and accepts
-one only if it recovers the card's public key. It can be deleted once the SDK pads correctly.
+one only if it recovers the card's public key. Keep it until an SDK version pads `n - s` to 32
+bytes, checked in that version's source.
 
 ## The signing check
 
@@ -163,8 +220,10 @@ are shown with copy buttons.
 ## Adding a chain
 
 1. In `core/Chain.kt`, add a `data object` (or use `Chain.Custom`) with the chain ID, names,
-   native currency symbol, explorer URL and RPC URLs (primary first). Take the chain ID from
-   [chainlist.org](https://chainlist.org) or the chain's own documentation.
+   native currency symbol, explorer URL, RPC URLs (primary first) and `maxGasPriceWei`, the
+   highest gas price the app will sign (`Chain.Custom` defaults to 500 Gwei). Take the chain ID
+   from [chainlist.org](https://chainlist.org) or the chain's own documentation. Give at least two
+   RPC URLs from different providers: the pending nonce is cross-checked against a second one.
 2. Add it to `ChainRegistry.allChains`.
 3. Update `ChainTest` and run `./gradlew test`.
 
@@ -196,8 +255,12 @@ explorer, and test with a small amount.
 | `TransactionSignerRecoveryTest`   | Recovery ID for 33, 64 and 65-byte keys; a signed transaction decodes to the card's address; bad keys throw instead of guessing |
 | `TransactionSignerResolveTest`    | The SDK padding repair, including real 31 and 30-byte `s` cases; signatures from another key still fail |
 | `SigningCheckTest`                | Signing check message, EIP-191 hash and 65-byte signature against web3j; wrong message or address fails |
-| `RpcEndpointSelectorTest`         | Endpoint order, fallback on failure, chain ID mismatch as a hard error            |
-| `TransferChecksTest`              | Funds check, gas limit choice, nonce change                                       |
+| `ScannedCardTest`                 | Wallet choice with the SDK's nullable public key; the "do not use this card" message for a failed card key check |
+| `RpcEndpointSelectorTest`         | Endpoint order, fallback on failure, chain ID mismatch as a hard error; read fallback: transport failure moves on, JSON-RPC error does not, order and exclusion of endpoints |
+| `BroadcastClassifierTest`         | Local transaction hash; sent, rejected or unknown after a broadcast, including "already known" after a timeout |
+| `UncertainTransferTest`           | What Prepare does after an unknown broadcast outcome; that error is not retryable  |
+| `TransferChecksTest`              | Funds check, gas limit choice, nonce change, nonce comparison of two different endpoints, gas caps, sender binding, recipient refusals and the `0X` prefix, Max for the native currency |
+| `TransferGuardTest`               | No second transfer while one is in flight; the selected token is the one shown     |
 | `TransferParamsTest`              | Chain binding of a prepared transfer, displayed symbol                            |
 | `TokenTest`, `GasUtilsTest`       | Exact unit conversion and gas editor parsing                                      |
 | `AddressUtilsTest`, `ChainTest`, `TokenContractRegistryTest`, `ErrorInfoTest`, `TransactionResultTest` | Validation, registries, error mapping, result display |

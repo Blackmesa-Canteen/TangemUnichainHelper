@@ -4,14 +4,21 @@ agp = "9.5.3"
 # 2.5.0 is too recent"). Raise it when a CodeQL release supports the newer version; the CodeQL
 # check on the Dependabot PR shows when that is.
 kotlin = "2.4.21"
-material = "1.14.0"
+# Held below 1.13.0: the Tangem SDK's NFC sheet reads com.google.android.material.R.attr.editTextStyle
+# (tangem-sdk-android/.../ui/common/NoAutofillTextInputEditText.kt:26 @ 873e4db). Material 1.13.0
+# and later no longer put AppCompat's attributes in their R class, so every scan fails with
+# NoSuchFieldError. 1.12.0 is the newest version whose R.txt still has it.
+material = "1.12.0"
 composeBom = "2025.11.01"
 activityCompose = "1.11.0"
 lifecycle = "2.9.4"
-tangemSdk = "3.9.2"
+# Upstream tangem/tangem-sdk-android, master at 2026-12-05 (tree c157b34c70560896befeb0d7ac5076afe0be8f14,
+# VERSION file 3.9.3). Upstream has no tags any more, so JitPack is asked for the commit hash.
+# Upgraded by hand only: docs/dependency-verification.md.
+tangemSdk = "873e4db28895b302f8671e0b47e4816349c5b29b"
 web3j = "5.0.2"
-# Strict: Tangem SDK 3.9.2 needs FlowKt.asFlow(BroadcastChannel), removed in 1.9.0. See app/build.gradle.kts.
-coroutines = { strictly = "1.8.1" }
+# The Tangem SDK at the commit above declares 1.10.2 and no longer calls FlowKt.asFlow(BroadcastChannel).
+coroutines = "1.10.2"
 timber = "5.0.1"
 junit = "4.13.2"
 

@@ -14,10 +14,10 @@ there.
 
 Not affiliated with Tangem or Uniswap Labs.
 
-> **Known limitation:** the app is built on Tangem SDK 3.9.2 (2024). That version's online card
-> check can no longer run because `verify.tangem.com` is gone, so the app cannot confirm that a
-> card was made by Tangem. Check a second-hand or already set-up card in the official Tangem app
-> first. Upgrading the SDK is the next item on the [roadmap](docs/roadmap.md).
+> **Known limitation:** the app cannot confirm that a card was made by Tangem. It checks only that
+> the card holds the key it reports. The Tangem SDK's online check needs a Tangem server, and the
+> app is not set up to use one ([details](docs/signing-design.md#card-attestation-is-offline)). Check a
+> second-hand or already set-up card in the official Tangem app first.
 
 <p align="center">
   <img src="assets/app-screenshot.jpg" alt="The app on Unichain: card address, ETH, USDC and USDT balances, and the transfer form" width="300">
@@ -55,10 +55,11 @@ as a new app next to 1.x. Uninstall the old one; the app stores no data.
    Tangem app shows for Ethereum.
    If the sheet stays on scanning, lift the card and hold it to the phone again, without moving it.
 3. Enter the recipient, the amount and the token. **Max** leaves enough native currency for gas.
-4. Tap **Prepare Transfer**. Check the network, recipient, amount and fee on the confirmation;
-   **Edit Gas** changes the gas price or limit.
+4. Tap **Prepare Transfer**. Check the network, sender (From), recipient, amount and fee on the
+   confirmation; **Edit Gas** changes the gas price or limit, up to a fixed cap per network.
 5. Tap **Sign & Send** and hold the card to the phone again. The app shows the transaction hash
-   and an explorer link.
+   and an explorer link. If the app cannot tell whether the transaction was sent, it says so and
+   shows the hash: check it on the explorer before sending again.
 
 Send a small amount first. Transactions cannot be reversed.
 
@@ -85,7 +86,8 @@ chain ID, and sends the 32-byte hash to the card. The card signs it with the key
 `m/44'/60'/0'/0/0` and returns `r` and `s` only. The app finds the recovery ID by checking which
 one recovers the card's public key, encodes the signed transaction with
 `v = chainId * 2 + 35 + recoveryId`, and broadcasts it to the chain's RPC. Before signing it
-checks the RPC's `eth_chainId`, the amount's precision, the nonce and the balance. Why each step
+checks the RPC's `eth_chainId`, the recipient, the amount's precision, the nonce (against a second
+endpoint when one answers), the gas caps and the balance. Why each step
 is the way it is: [docs/signing-design.md](docs/signing-design.md).
 
 ## Security

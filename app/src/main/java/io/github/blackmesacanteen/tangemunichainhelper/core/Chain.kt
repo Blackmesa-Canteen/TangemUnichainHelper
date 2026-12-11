@@ -1,5 +1,7 @@
 package io.github.blackmesacanteen.tangemunichainhelper.core
 
+import java.math.BigInteger
+
 /**
  * Represents an EVM-compatible blockchain network.
  *
@@ -51,6 +53,13 @@ sealed class Chain {
     /** Whether this is a testnet */
     abstract val isTestnet: Boolean
 
+    /**
+     * Highest gas price, in wei, that the app signs on this chain. A higher price from the RPC
+     * or from the gas editor is refused (`TransferChecks.gasBoundsError`), so a hostile or broken
+     * RPC or a typo cannot spend the balance as fee.
+     */
+    abstract val maxGasPriceWei: BigInteger
+
     // =========================================================================
     // Predefined Chains - Only Unichain and Sepolia
     // Developers: Add your own chains following this pattern
@@ -73,6 +82,8 @@ sealed class Chain {
             "https://mainnet.unichain.org"     // Official (rate-limited)
         )
         override val isTestnet: Boolean = false
+        // Unichain usually charges well below 0.01 Gwei
+        override val maxGasPriceWei: BigInteger = gwei(10)
     }
 
     /**
@@ -88,11 +99,16 @@ sealed class Chain {
         override val nativeCurrencySymbol: String = "ETH"
         override val explorerUrl: String = "https://sepolia.etherscan.io"
         override val rpcUrls: List<String> = listOf(
-            "https://sepolia.drpc.org",
-            "https://rpc.sepolia.org",
-            "https://rpc2.sepolia.org"
+            // Each answered 8 of 8 eth_chainId / eth_gasPrice requests on 2026-12-11. Not usable:
+            // sepolia.drpc.org (no longer on dRPC's free plan), rpc.sepolia.org (404),
+            // rpc2.sepolia.org (timeout) and 1rpc.io/sepolia (a relay: some requests end at a
+            // rate-limited upstream with 429, or at dRPC with 400).
+            "https://rpc.sentio.xyz/sepolia",
+            "https://api.zan.top/eth-sepolia",
+            "https://ethereum-sepolia-public.nodies.app"
         )
         override val isTestnet: Boolean = true
+        override val maxGasPriceWei: BigInteger = gwei(500)
     }
 
     // =========================================================================
@@ -125,8 +141,17 @@ sealed class Chain {
         override val nativeCurrencyDecimals: Int = 18,
         override val explorerUrl: String,
         override val rpcUrls: List<String>,
-        override val isTestnet: Boolean = false
+        override val isTestnet: Boolean = false,
+        override val maxGasPriceWei: BigInteger = DEFAULT_MAX_GAS_PRICE_WEI
     ) : Chain()
+
+    companion object {
+        /** 1 Gwei = 10^9 wei. */
+        fun gwei(value: Long): BigInteger = BigInteger.valueOf(value).multiply(BigInteger.TEN.pow(9))
+
+        /** Gas price cap of a [Custom] chain unless it sets its own: 500 Gwei. */
+        val DEFAULT_MAX_GAS_PRICE_WEI: BigInteger = gwei(500)
+    }
 
     // =========================================================================
     // Utility Functions

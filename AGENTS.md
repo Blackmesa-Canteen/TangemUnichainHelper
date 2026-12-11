@@ -6,9 +6,10 @@ exactly what you ran and what you did not verify.
 ## 1. Rules
 
 - **The signing path needs evidence.** Do not change `core/TransactionSigner.kt`,
-  `core/TangemManager.kt`, `Web3Manager.getTransactionHashForTangemSigning`, or the sign, encode
-  and broadcast steps of `MainViewModel.executeTransfer` without evidence from the Tangem SDK or
-  web3j source (file and version) and a unit test that fails without the change. Read
+  `core/TangemManager.kt`, `core/ScannedCard.kt`,
+  `Web3Manager.getTransactionHashForTangemSigning`, or the sign, encode and broadcast steps of
+  `MainViewModel.executeTransfer` without evidence from the Tangem SDK or web3j source (file and
+  version) and a unit test that fails without the change. Read
   `docs/signing-design.md` first: every odd-looking part there (64-byte signatures, the recovery
   ID search, key decompression, master key plus derivation path, `v` as a `BigInteger`,
   hand-written RLP, hex data to bytes, the SDK padding repair) was found the hard way.
@@ -17,9 +18,10 @@ exactly what you ran and what you did not verify.
   Anything that only a real card can confirm is unverified: say so.
 - **Never commit secrets.** No keystores (`*.jks`, `*.keystore`), keystore passwords,
   `local.properties`, seed phrases, private keys, card access codes, or logs from a real card.
-- **Do not lift pinned versions on your own.** kotlinx-coroutines is strictly 1.8.1 because
-  Tangem SDK 3.9.2 calls an API removed in 1.9.0; the reasons are in `app/build.gradle.kts` and
-  `gradle/libs.versions.toml`. The full list of held versions is in section 5.
+- **Do not lift pinned versions on your own.** The Tangem SDK is a JitPack build of one upstream
+  commit, Material Components is held below 1.13.0 for it, and web3j is held below 5.0.3; the
+  reasons are in `gradle/libs.versions.toml` and `.github/dependabot.yml`. The full list of held
+  versions is in section 5.
 - **Never release on your own.** Do not create, push, move or delete a tag, approve the `release`
   environment, or edit a GitHub release unless the maintainer asks for that exact step (section 6).
 - **Commits:** Conventional Commits (`fix:`, `feat:`, `docs:`, `test:`, `build:`, `ci:`,
@@ -82,21 +84,19 @@ human.
   Android Gradle Plugin, Kotlin (and kotlinx-coroutines), the Gradle wrapper, the Tangem SDK or
   web3j. The maintainer reads the release notes, checks that CI passed, and merges by hand. An
   update of web3j, or one that changes the signing path, needs the evidence in section 1.
-- **Not proposed at all** (`ignore` in `.github/dependabot.yml`), because kotlinx-coroutines is
-  strictly 1.8.1 for Tangem SDK 3.9.2 or because of minSdk 26:
+- **Not proposed at all** (`ignore` in `.github/dependabot.yml`), because the Tangem SDK is upgraded
+  by hand, because of what it needs, or because of minSdk 26:
 
   | Dependency                         | Held below | Reason                                             |
   | ---------------------------------- | ---------- | -------------------------------------------------- |
   | Tangem SDK                         | all        | upgraded by hand only                              |
-  | kotlinx-coroutines                 | 1.9.0      | 1.9.0 removed `FlowKt.asFlow(BroadcastChannel)`    |
-  | Compose BOM                        | 2025.12.00 | Compose 1.10 requires coroutines 1.9.0             |
-  | `androidx.lifecycle`               | 2.10.0     | requires coroutines 1.9.0                          |
-  | `androidx.activity`                | 1.12.0     | requires coroutines 1.9.0                          |
-  | `androidx.core`                    | 1.18.0     | requires coroutines 1.9.0                          |
+  | Material Components                | 1.13.0     | Tangem SDK reads an attribute 1.13.0 dropped       |
   | web3j                              | 5.0.3      | Jackson 3, which needs Android SDK 34+             |
 
-  Revisit this list, the strict coroutines version and `app/build.gradle.kts` whenever the Tangem
-  SDK is upgraded. Do not remove an entry without that upgrade.
+  kotlinx-coroutines is no longer pinned: the Tangem SDK commit in use declares 1.10.2 and no longer
+  calls `FlowKt.asFlow(BroadcastChannel)` (removed in 1.9.0). Revisit this list and
+  `app/build.gradle.kts` whenever the Tangem SDK is upgraded. Do not remove an entry while
+  its reason still holds.
 - **Tangem SDK upgrade:** the only manual dependency update. Follow "Upgrading the Tangem SDK" in
   `docs/dependency-verification.md`; it touches the signing path (section 1) and needs the device
   test checklist with a real card, done by the maintainer.

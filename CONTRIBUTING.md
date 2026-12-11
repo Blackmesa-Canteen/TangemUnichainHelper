@@ -6,7 +6,7 @@ This app moves real funds, and the card signs whatever hash the app gives it. Th
 is:
 
 - `core/TransactionSigner.kt`
-- `core/TangemManager.kt`
+- `core/TangemManager.kt`, and `core/ScannedCard.kt`, which picks the wallet whose key signs
 - the sign, encode and broadcast steps of `ui/MainViewModel.kt` (`executeTransfer`), together
   with the signing hash in `core/Web3Manager.kt` (`getTransactionHashForTangemSigning`)
 
@@ -49,7 +49,7 @@ Explain any new dependency in the pull request. Gradle pins checksums only for t
 (from JitPack); see [docs/dependency-verification.md](docs/dependency-verification.md). Dependabot
 proposes Gradle and GitHub Actions updates weekly, after a 7-day cooldown, and patch and minor
 updates merge automatically once the required checks pass. What waits for a human, and which
-versions are held on purpose (kotlinx-coroutines is strictly 1.8.1 because of the Tangem SDK):
+versions are held on purpose:
 [AGENTS.md, section 5](AGENTS.md#5-dependency-maintenance) and
 [docs/development.md](docs/development.md#toolchain-and-pinned-versions). GitHub Actions are
 pinned to commit SHAs.

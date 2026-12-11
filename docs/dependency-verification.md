@@ -26,18 +26,21 @@ Reference: [Gradle: Verifying dependencies](https://docs.gradle.org/9.8.0/usergu
   whole group name with Java's `String.matches`
   ([`DependencyVerificationConfiguration.TrustCoordinates`](https://github.com/gradle/gradle/blob/v9.9.3/platforms/software/dependency-management/src/main/java/org/gradle/api/internal/artifacts/verification/verifier/DependencyVerificationConfiguration.java)),
   so the negative lookahead works; trusted means Gradle does not check the artifact at all.
-- `verify-metadata` is `true`: for the Tangem modules `android` and `core` (3.9.2) the `.aar`/`.jar`,
+- `verify-metadata` is `true`: for the Tangem modules `android` and `core` (one upstream commit, see below) the `.aar`/`.jar`,
   `.pom` and `.module` files are pinned. A tampered POM or module file could otherwise add a
   dependency.
 - `*-sources.jar` and `*-javadoc.jar` are trusted (Android Studio downloads them; they are not part
   of the build output).
 - `verify-signatures` is `false`. The Tangem SDK on JitPack has no `.asc` signature.
 
-Checked on 2026-12-08: the normal build (`clean test lint assembleDebug assembleRelease`) and the
-release SBOM task pass; changing one hex digit of the `core-3.9.2.jar` checksum fails the build; a
-version bump of a trusted library (not in the file) resolves from an empty Gradle home without a
-verification error; and `--write-verification-metadata` from an empty Gradle home writes exactly the
-six Tangem entries and nothing else.
+Checked on 2026-12-11 (Tangem SDK commit `873e4db`): `--write-verification-metadata sha256` from an
+empty Gradle home, run with `test lint assembleDebug assembleRelease cyclonedxBom --init-script
+.github/gradle/cyclonedx-init.gradle`, exits 0 and its diff contains only the two Tangem components;
+changing one hex digit of the `core-873e4db...jar` checksum makes `:app:compileDebugKotlin` fail with
+"Dependency verification failed ... core-873e4db...jar ... from repository JitPack". Not rechecked
+for this commit: a version bump of a trusted library resolving without a verification error.
+(`assembleRelease` ran without signing secrets and produced an unsigned APK; the signed release
+build is the release workflow's job.)
 
 `settings.gradle.kts` scopes the repositories:
 
@@ -84,17 +87,45 @@ Central and are trusted like any other.
   `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`), the JDK, Android SDK
   packages that AGP installs itself, and GitHub Actions (pinned by commit SHA).
 
+## Tangem SDK version
+
+The version is the 40-character hash of an upstream commit, `873e4db28895b302f8671e0b47e4816349c5b29b`:
+upstream `tangem/tangem-sdk-android` master on 2026-12-05 (tree
+`c157b34c70560896befeb0d7ac5076afe0be8f14`, `VERSION` file 3.9.3). Upstream has no tags and no
+releases any more, and its newer builds go only to GitHub Packages, which needs a token even for
+public packages. JitPack builds any commit on request when its hash is the version, so that is the
+only way to get a current build without a token.
+
+**Risk: upstream rewrites history.** The commit that JitPack built 3.9.2 from (`160904e`) no longer
+exists upstream (`gh api /repos/tangem/tangem-sdk-android/commits/160904e078` returns 422), and the
+3.9.2 tag is gone. JitPack still serves the files it built, but if its copy is ever purged, or the
+cache for this commit is lost, it may not be able to rebuild: the commit can disappear the same way.
+The pinned checksums would then fail the build, not silently accept something else. If that happens, the
+fallback is to commit the AAR and JAR to the repository under the same checksums; keep a copy of the
+six files outside JitPack (for example from a Gradle cache) for that case.
+
 ## Tangem SDK checksums
 
-Recorded on 2026-12-08. The same values came from the Gradle cache (a fresh, empty Gradle home and
-the existing shared one) and from a direct HTTPS download from JitPack outside Gradle. JitPack's
-build log for 3.9.2 shows a build on 2024-10-28 from commit `160904e` (tag 3.9.2); the files'
-`Last-Modified` header is 2026-03-19.
+Recorded on 2026-12-11 from an empty Gradle home. They are identical to the values of a direct HTTPS
+download from JitPack outside Gradle. JitPack's build log for this commit
+(`https://jitpack.io/com/github/Tangem/tangem-sdk-android/873e4db28895b302f8671e0b47e4816349c5b29b/build.log`)
+shows a build that started on 2026-12-10 at 23:55 UTC and ended with `BUILD SUCCESSFUL`. The log
+does not name the commit it built (git printed "dubious ownership" errors), so the commit comes
+only from the version string passed to Gradle (`-Pversion=873e4db...`); it also says "Please specify
+Java version in jitpack.yml" while building with JDK 17. The files' `Last-Modified` header is
+2026-12-10 23:59 GMT. Gradle records the files under their versioned names
+(`android-873e4db....aar`), the same as the `.module` files declare.
 
-| File                | SHA-256                                                            |
-|---------------------|--------------------------------------------------------------------|
-| `android-3.9.2.aar` | `7bf563f4503d3f0798b55b015496cfaf0efcc3b0966d10541cd286cd87b1a9fd` |
-| `core-3.9.2.jar`    | `cdbecb8dd683fb8fc18b69f15c9b381db6744c149afbac92ac86490c4fc7c74d` |
+What ties the build to the commit beyond the version string: JitPack's `core-<hash>-sources.jar`
+was unpacked and compared with `tangem-sdk-core/src/main/java` of a clone at `873e4db`
+(`diff -rq`), and the two are identical (2026-12-11). JitPack serves no sources jar for `android`,
+so that module was not compared. The sources jar is not pinned and is not proof of what the
+binary contains.
+
+| File                         | SHA-256                                                            |
+|------------------------------|--------------------------------------------------------------------|
+| `android-<hash>.aar`         | `a30e36bc2fd12fe8f909226e6be05f2788aef92731991fa8cd8100bde43642e1` |
+| `core-<hash>.jar`            | `5f32e9fd93a7549fc2521d48e33a861a8967db820342add7406d93d28d58fbf6` |
 
 The `.pom` and `.module` values are in the metadata file.
 
@@ -115,11 +146,11 @@ Use it only to collect information; never in CI.
 The only manual dependency update. Dependabot ignores the SDK (`.github/dependabot.yml`), and the
 auto-merge workflow would not merge it anyway.
 
-1. Read the SDK's changes between the two tags. The SDK is part of the signing path: the rule in
+1. Read the SDK's changes between the two commits. The SDK is part of the signing path: the rule in
    AGENTS.md applies (evidence from the SDK source with file and version, and a unit test that
-   fails without any signing change). Check whether the new version still needs
-   kotlinx-coroutines 1.8.1 (`FlowKt.asFlow(BroadcastChannel)` in `core`); if not, the pin in
-   `gradle/libs.versions.toml` and most `ignore` entries in `.github/dependabot.yml` can go.
+   fails without any signing change). Check which kotlinx-coroutines version the new `core`
+   declares and whether it still calls APIs that the app's coroutines version lacks; the Dependabot
+   `ignore` entries in `.github/dependabot.yml` and the held versions in AGENTS.md follow from that.
 2. Change `tangemSdk` in `gradle/libs.versions.toml`, delete the two Tangem `<component>` entries
    from `gradle/verification-metadata.xml`, and record the new checksums from an empty Gradle home:
 
@@ -135,15 +166,16 @@ auto-merge workflow would not merge it anyway.
 3. Download the same six files directly from JitPack and compare:
 
    ```sh
-   v=X.Y.Z; base=https://jitpack.io/com/github/Tangem/tangem-sdk-android
+   v=<version, a commit hash>; base=https://jitpack.io/com/github/Tangem/tangem-sdk-android
    for f in android/$v/android-$v.aar android/$v/android-$v.pom android/$v/android-$v.module \
             core/$v/core-$v.jar core/$v/core-$v.pom core/$v/core-$v.module; do
      printf '%s  %s\n' "$(curl -fsSL "$base/$f" | sha256sum | cut -d' ' -f1)" "${f##*/}"
    done
    ```
 
-   Check JitPack's build log (`$base/$v/build.log`) for the commit it built, and compare that with
-   the tag on GitHub.
+   Check JitPack's build log (`$base/$v/build.log`) for the build date and result, and that the
+   commit exists upstream (`gh api /repos/tangem/tangem-sdk-android/commits/<hash>`). Upstream has no
+   tags to compare with.
 4. Update the table above and run the device test checklist
    ([device-test-checklist.md](device-test-checklist.md)) with a real card; only the maintainer can
    do that. Say in the commit message what was compared.
